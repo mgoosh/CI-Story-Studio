@@ -30,7 +30,7 @@ export function emailContent(view, variant, links = {}) {
   ]
   const quote = view.quotes.opening ?? view.quotes.closing ?? null
   const ctas = []
-  if (links.video) ctas.push({ label: 'Watch the 2-minute video', href: links.video })
+  if (links.video) ctas.push({ label: 'Watch the video', href: links.video })
   if (links.onePager) ctas.push({ label: 'Read the one-pager', href: links.onePager })
   if (links.deck) ctas.push({ label: 'See the story deck', href: links.deck })
   const attachmentsNote = links.attachments?.length ? `Attached: ${links.attachments.join(', ')}.` : null
