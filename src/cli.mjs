@@ -21,6 +21,7 @@ const HELP = `CI Story Studio
   node src/cli.mjs build <story.yaml> [--formats deck,onepager,email,video] [--tier internal|external|both] [--version v2] [--audience ebc|frontier|cvp]
                                                         Build deliverables (versioned, never overwritten) and run Gate B/C
   node src/cli.mjs packet <story.yaml> [--version v1]   External sign-off packet (HTML + PDF) in <story>/approvals
+  node src/cli.mjs catalog [--no-candidates]            Story catalog (system of record) plus candidates from the CI Event Repository
   node src/cli.mjs check-brand                          Compare brand tokens with PPTX Builder's design.ts
 `
 
@@ -133,6 +134,14 @@ const commands = {
     for (const f of files) console.log(`sign-off packet: ${f}`)
     return 0
   },
+  async catalog(a) {
+    const { writeCatalog } = await import('./catalog.mjs')
+    const r = writeCatalog({ withCandidates: !a['no-candidates'] })
+    console.log(`catalog: ${r.file}\n${r.stories.length} stor${r.stories.length === 1 ? 'y' : 'ies'}; ${r.candidates.length} candidate initiative(s)`)
+    for (const s of r.stories) console.log(`  ${s.slug.padEnd(28)} ${String(s.status).padEnd(16)} internal ${s.builds.internal?.version ?? '-'}  external ${s.builds.external?.version ?? '-'}  approval ${s.approval}`)
+    for (const c of r.candidates.slice(0, 10)) console.log(`  candidate: ${c.area} / ${c.initiative} (${c.reports} report-out file(s), latest ${c.latest})${c.story ? ' [story exists]' : ''}`)
+    return 0
+  },
   async new(a) {
     const slug = a._[1]
     if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(slug ?? '')) { console.error('usage: new <slug> (lowercase words joined by hyphens)'); return 2 }
@@ -172,7 +181,7 @@ export async function main(argv = process.argv.slice(2)) {
     console.error(`unknown command '${cmd}'\n${HELP}`)
     return 2
   }
-  if (!['help', 'check-brand', 'new', 'extract'].includes(cmd) && (!a._[1] || !existsSync(resolve(a._[1])))) {
+  if (!['help', 'check-brand', 'new', 'extract', 'catalog'].includes(cmd) && (!a._[1] || !existsSync(resolve(a._[1])))) {
     console.error(`${cmd}: story file not found: ${a._[1] ?? '(none)'}`)
     return 2
   }
