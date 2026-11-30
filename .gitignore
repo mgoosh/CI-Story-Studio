@@ -1,0 +1,20 @@
+# Dependencies and model caches
+node_modules/
+.models/
+
+# Generated work trees: TTS cache, frames, renders, extracted source text, reference renders
+work/
+
+# Story data and deliverables never live in Git; they live in the OneDrive story library
+stories/
+outputs/
+*.pptx
+*.docx
+*.pdf
+*.mp4
+*.wav
+*.eml
+
+# Local overrides
+.env
+*.log

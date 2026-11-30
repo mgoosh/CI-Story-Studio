@@ -1,0 +1,184 @@
+# Fictional test story (Contoso demo personas). Exercises every spec feature; contains no real data.
+schema_version: "1.0"
+
+meta:
+  slug: contoso-partner-onboarding
+  title: Accelerating Partner Onboarding with Continuous Improvement
+  headline: Partner onboarding {{onboarding-cycle}} faster in one quarter
+  summary: Contoso Partner Operations used Continuous Improvement to cut partner onboarding time and remove handoffs.
+  team: Contoso Partner Operations
+  business_area: Partner operations
+  org: Contoso Commercial Operations
+  ci_practitioners:
+    - { name: Megan Bowen, role: CI practitioner }
+  sponsor: { name: Adele Vance, role: "General Manager, Partner Operations" }
+  period: { start: 2026-03, end: 2026-09 }
+  status: draft
+  owner: Megan Bowen
+  updated: 2026-11-30
+  tags: [partner onboarding, kaizen, AI agents]
+
+audiences:
+  ebc:
+    angle: Partner and supplier onboarding is a common bottleneck. The same gemba, value stream and kaizen sequence works on any multi-team intake.
+    ask: Where do your partners wait the longest today?
+  frontier:
+    angle: Microsoft redesigned the flow before adding AI, so the agent removed real work instead of automating waste.
+    ask: Which intake process would you walk first?
+  cvp:
+    angle: A repeatable pattern for any team with a multi-handoff intake, run in one quarter with the people who do the work.
+    ask: Which intake in your org has the most handoffs?
+
+story:
+  challenge:
+    summary:
+      - Partners waited {{baseline-days}} on average to go live because onboarding passed through four teams, each checking the same documents. Project Lighthouse set out to find out why.
+      - Growth plans assumed {{partner-volume}} more partners next year, and the existing process could not absorb that volume without adding people.
+    points:
+      - Onboarding took {{baseline-days}} end to end, mostly spent waiting in queues
+      - Four teams re-checked the same partner documents
+      - Growth plans assumed {{partner-volume}} more partners next year
+  before:
+    points:
+      - Partners sent the same documents up to four times, once per team
+      - Nobody owned the end-to-end flow, so delays surfaced only through escalations
+      - Manual checks caught errors late, which restarted the queue
+  approach:
+    summary:
+      - Megan Bowen led a gemba walk through the onboarding queue, then mapped every step and wait from application to go-live with all four teams in the room.
+      - A three-day kaizen redesigned the flow around one intake and one owner, and the team prototyped a document check agent before scaling it.
+    methods:
+      - { method: gemba, text: Walked the onboarding queue with the people doing the work }
+      - { method: vsm, text: Mapped every step and wait from application to go-live }
+      - { method: kaizen, text: Redesigned the flow in a three-day kaizen with all four teams }
+      - { method: ai-prototyping, text: Prototyped a document check agent in the flow of work }
+  unlocks:
+    items:
+      - { title: Document check agent, kind: ai, text: An agent validates partner documents at intake and flags gaps before a person ever opens the case. }
+      - { title: "One intake, one owner", kind: process, text: "Partners submit once; a single owner tracks the case from application to go-live." }
+  results:
+    summary:
+      - Onboarding now runs as one flow with one owner, and the agent catches document gaps on day one instead of week three.
+    hero_metrics: [onboarding-cycle, handoffs-removed, partners-per-month]
+    accomplished:
+      - One intake replaced four separate document requests
+      - The document check agent runs on every new application
+      - { text: "Identified {{cost-savings}} in annual effort savings", tiers: [internal] }
+    change_points:
+      - One intake and one owner from application to go-live
+      - Document checks moved to day one with an agent
+  power_of_ci:
+    items:
+      - { lead: Made the wait visible., text: "Mapping the flow showed that most of the onboarding time was waiting, not work, which pointed the team at handoffs instead of headcount.", pillar: visible }
+      - { lead: Fixed the flow before adding AI., text: "The kaizen removed duplicate checks first, so the agent automated the right work.", pillar: design }
+      - { lead: Learned in small cycles., text: The agent started on one partner segment and expanded after each review., pillar: learn }
+  next: The team is extending the same intake to supplier onboarding next quarter.
+  quotes: { opening: q-adele, closing: q-lee }
+
+metrics:
+  - id: onboarding-cycle
+    value: 68
+    display: 68%
+    label: reduction in partner onboarding cycle time
+    kind: percent
+    direction: change
+    baseline: { value: 25, display: 25 days }
+    after: { value: 8, display: 8 days }
+    as_of: 2026-09
+    scope: Partners onboarded April to September 2026
+    source: { ref: src-readout, locator: slide 6 }
+    confidence: verified
+    external: { allowed: true, display: ">65%" }
+  - id: baseline-days
+    value: 25
+    display: 25 days
+    label: average time to onboard a partner before the kaizen
+    kind: duration
+    source: { ref: src-readout, locator: slide 3 }
+    confidence: verified
+    external: { allowed: false, fallback: several weeks }
+  - id: handoffs-removed
+    value: 3
+    display: "3"
+    label: handoffs removed from the onboarding flow
+    kind: count
+    source: { ref: src-readout, locator: slide 7 }
+    confidence: verified
+    external: { allowed: true }
+  - id: partners-per-month
+    value: 4
+    display: 4x
+    label: more partners onboarded per month
+    kind: multiplier
+    source: { ref: src-dashboard, locator: "Monthly view, September 2026" }
+    confidence: reported
+    external: { allowed: true, display: 4x }
+  - id: partner-volume
+    value: 2
+    display: 2x
+    label: partner growth planned for next year
+    kind: multiplier
+    source: { ref: src-readout, locator: slide 2 }
+    confidence: reported
+    external: { allowed: false, fallback: many }
+  - id: cost-savings
+    value: 1.2
+    display: $1.2M
+    label: annual effort savings identified
+    kind: currency
+    is_cost: true
+    source: { ref: src-readout, locator: slide 9 }
+    confidence: estimate
+    external: { allowed: false }
+
+quotes:
+  - id: q-adele
+    text: We stopped asking partners for the same document four times. The kaizen gave us one owner and one intake, and partners noticed within weeks.
+    speaker: { name: Adele Vance, role: "General Manager, Partner Operations", org: Contoso }
+    source: { ref: src-interview, locator: "00:04:12" }
+    consent: { internal: granted, external: granted }
+    external_attribution: Partner Operations leader, Microsoft
+    use: [opening, video, email]
+  - id: q-lee
+    text: The agent does the checking we used to do by hand, so my team spends its time helping partners instead.
+    speaker: { name: Lee Gu, role: Onboarding program manager }
+    source: { ref: src-interview, locator: "00:09:40" }
+    consent: { internal: granted, external: pending }
+    use: [closing, video]
+
+entities:
+  - { match: Adele Vance, aliases: [Adele], kind: person, external: the Partner Operations leader }
+  - { match: Lee Gu, kind: person, external: an onboarding program manager }
+  - { match: Megan Bowen, kind: person, external: a CI practitioner }
+  - { match: Nestor Wilke, kind: person, external: a CI coach }
+  - { match: Project Lighthouse, aliases: [Lighthouse], kind: codename, external: the onboarding redesign }
+  - { match: Contoso Partner Operations, kind: team, external: a partner operations team at Microsoft }
+  - { match: Contoso, kind: org, external: Microsoft }
+
+media:
+  - { id: photo-adele, kind: photo, path: media/adele-vance.png, caption: Adele Vance, tiers: [internal, external], consent: granted }
+  - { id: flow-chart, kind: screenshot, path: media/onboarding-flow.png, caption: Onboarding value stream before and after the kaizen, tiers: [internal] }
+
+sources:
+  - { id: src-readout, kind: deck, title: Lighthouse kaizen report-out, path: sources/lighthouse-readout.pptx, date: 2026-09-18, owner: Megan Bowen, sensitivity: general }
+  - { id: src-interview, kind: interview, title: Story interview with Adele Vance and Lee Gu, date: 2026-10-02, sensitivity: general }
+  - { id: src-dashboard, kind: dashboard, title: Partner onboarding dashboard, sensitivity: confidential }
+
+contacts:
+  - { name: Megan Bowen, role: CI practitioner, email: megan.bowen@contoso.com, tiers: [internal] }
+  - { name: Nestor Wilke, role: CI coach, email: nestor.wilke@contoso.com, tiers: [internal, external] }
+
+formats:
+  video:
+    voice: af_heart
+    pronunciations: { kaizen: kai zen, Contoso: con toe so, gemba: gem bah }
+  deck: { challenge_visual: flow-chart }
+  one_pager: { quote_photo: photo-adele, back_quote: q-lee }
+  email:
+    variants: [cvp-fyi, ebc-followup]
+    video_url: https://contoso.sharepoint.com/sites/ci/stories/partner-onboarding-video
+    one_pager_url: https://contoso.sharepoint.com/sites/ci/stories/partner-onboarding-one-pager
+    from_name: Megan Bowen
+
+approvals:
+  status: not-requested

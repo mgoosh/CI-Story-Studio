@@ -1,0 +1,229 @@
+// Story spec: load, validate (schema + references) and resolve the tier view every renderer consumes.
+//
+// Narrative text may reference metrics as {{metric-id}}. The placeholder renders the tier's display form ("87%"
+// internally, ">80%" externally), so numbers are typed once and always trace to a sourced metric.
+import { readFileSync } from 'node:fs'
+import { dirname, isAbsolute, join, resolve } from 'node:path'
+import YAML from 'yaml'
+import Ajv2020 from 'ajv/dist/2020.js'
+import addFormats from 'ajv-formats'
+import { SCHEMA_FILE } from './paths.mjs'
+import { LABELS, methodInfo, pillarInfo } from './brand.mjs'
+import { applyEntities, entityRules, numberSet } from './text.mjs'
+
+const schema = JSON.parse(readFileSync(SCHEMA_FILE, 'utf8'))
+const ajv = new Ajv2020({ allErrors: true, strict: false })
+addFormats(ajv)
+const schemaCheck = ajv.compile(schema)
+
+export const PLACEHOLDER_RE = /\{\{\s*([a-z0-9]+(?:-[a-z0-9]+)*)\s*\}\}/g
+export const TIERS = ['internal', 'external']
+
+/** Parse story.yaml. Returns { spec, file, dir }. */
+export function loadStory(file) {
+  const path = resolve(file)
+  const doc = YAML.parseDocument(readFileSync(path, 'utf8'))
+  if (doc.errors.length) throw new Error(`YAML errors in ${path}:\n${doc.errors.map((e) => e.message).join('\n')}`)
+  return { spec: doc.toJS(), file: path, dir: dirname(path) }
+}
+
+const byId = (list = []) => Object.fromEntries(list.map((x) => [x.id, x]))
+
+/** Walk every string in an object: [{path, value}]. */
+export function strings(obj, path = '') {
+  const out = []
+  if (typeof obj === 'string') out.push({ path, value: obj })
+  else if (Array.isArray(obj)) obj.forEach((v, i) => out.push(...strings(v, `${path}[${i}]`)))
+  else if (obj && typeof obj === 'object') for (const [k, v] of Object.entries(obj)) out.push(...strings(v, path ? `${path}.${k}` : k))
+  return out
+}
+
+/** Schema and cross-reference errors. Empty array means the spec is structurally sound. */
+export function validateSpec(spec) {
+  const errors = []
+  if (!schemaCheck(spec)) {
+    for (const e of schemaCheck.errors) errors.push({ path: e.instancePath || '/', message: `${e.message}${e.params?.additionalProperty ? ` (${e.params.additionalProperty})` : ''}` })
+    return errors
+  }
+  const dupes = (list, kind) => {
+    const seen = new Set()
+    for (const x of list ?? []) {
+      if (seen.has(x.id)) errors.push({ path: kind, message: `duplicate id '${x.id}'` })
+      seen.add(x.id)
+    }
+  }
+  dupes(spec.metrics, 'metrics'); dupes(spec.quotes, 'quotes'); dupes(spec.media, 'media'); dupes(spec.sources, 'sources')
+  const M = byId(spec.metrics), Q = byId(spec.quotes), MD = byId(spec.media), S = byId(spec.sources)
+  const need = (map, id, path, kind) => { if (id && !map[id]) errors.push({ path, message: `unknown ${kind} '${id}'` }) }
+
+  spec.story.results.hero_metrics.forEach((id, i) => need(M, id, `story.results.hero_metrics[${i}]`, 'metric'))
+  need(Q, spec.story.quotes?.opening, 'story.quotes.opening', 'quote')
+  need(Q, spec.story.quotes?.closing, 'story.quotes.closing', 'quote')
+  spec.metrics.forEach((m, i) => {
+    need(S, m.source.ref, `metrics[${i}].source.ref`, 'source')
+    if (m.is_cost && m.external.allowed) errors.push({ path: `metrics[${i}]`, message: `cost metric '${m.id}' cannot be allowed externally` })
+  })
+  ;(spec.quotes ?? []).forEach((q, i) => need(S, q.source.ref, `quotes[${i}].source.ref`, 'source'))
+  ;(spec.allowed_numbers ?? []).forEach((n, i) => need(S, n.source.ref, `allowed_numbers[${i}].source.ref`, 'source'))
+  need(MD, spec.formats?.one_pager?.quote_photo, 'formats.one_pager.quote_photo', 'media')
+  need(Q, spec.formats?.one_pager?.back_quote, 'formats.one_pager.back_quote', 'quote')
+  need(MD, spec.formats?.deck?.challenge_visual, 'formats.deck.challenge_visual', 'media')
+  ;(spec.formats?.video?.clips ?? []).forEach((id, i) => need(MD, id, `formats.video.clips[${i}]`, 'media'))
+  ;(spec.formats?.video?.script ?? []).forEach((s, i) => need(MD, s.media, `formats.video.script[${i}].media`, 'media'))
+
+  for (const { path, value } of strings(spec)) {
+    for (const m of value.matchAll(PLACEHOLDER_RE)) if (!M[m[1]]) errors.push({ path, message: `placeholder {{${m[1]}}} names no metric` })
+  }
+  return errors
+}
+
+/** Display form of a metric for a tier, or null when the metric is not usable in that tier. */
+export function metricDisplay(m, tier) {
+  if (tier === 'external') return m.external.allowed && !m.is_cost ? (m.external.display ?? m.display) : null
+  return m.display
+}
+
+/** Replace {{metric}} placeholders for a tier. Throws when an external placeholder has no allowed form or fallback. */
+export function fillPlaceholders(text, spec, tier, where = '') {
+  if (typeof text !== 'string') return text
+  const M = byId(spec.metrics)
+  return text.replace(PLACEHOLDER_RE, (_, id) => {
+    const m = M[id]
+    if (!m) throw new Error(`${where}: placeholder {{${id}}} names no metric`)
+    const d = metricDisplay(m, tier)
+    if (d != null) return d
+    if (m.external.fallback) return m.external.fallback
+    throw new Error(`${where}: {{${id}}} is not allowed externally and has no external.fallback`)
+  })
+}
+
+const resolvePath = (dir, p) => (p ? (isAbsolute(p) ? p : join(dir, p)) : p)
+
+/**
+ * The renderer contract: everything a format needs, already resolved for one tier.
+ * External views carry no internal-only metrics, cost figures, unconsented quotes or media, and every entity
+ * (people, teams, codenames) is replaced by its external wording.
+ */
+export function viewFor(loaded, tier) {
+  if (!TIERS.includes(tier)) throw new Error(`unknown tier '${tier}'`)
+  const { spec, dir, file } = loaded
+  const ext = tier === 'external'
+  const rules = ext ? entityRules(spec.entities) : []
+  const T = (s, where) => (typeof s === 'string' ? applyEntities(fillPlaceholders(s, spec, tier, where), rules) : s)
+  // Paragraph and bullet items may be { text, tiers } to keep a line in some tiers only.
+  const TA = (arr, where) => (arr ?? [])
+    .filter((s) => typeof s === 'string' || s.tiers.includes(tier))
+    .map((s, i) => T(typeof s === 'string' ? s : s.text, `${where}[${i}]`))
+
+  // External metrics expose only the approved display and label: exact values and before/after points stay internal.
+  const metricView = (m) => ({
+    id: m.id,
+    display: metricDisplay(m, tier),
+    label: T(ext ? (m.external.label ?? m.label) : m.label, `metrics.${m.id}.label`),
+    value: ext ? null : m.value ?? null,
+    kind: m.kind,
+    scope: T(m.scope ?? '', `metrics.${m.id}.scope`) || null,
+    asOf: m.as_of ?? null,
+    confidence: m.confidence,
+    baseline: ext ? null : m.baseline ?? null,
+    after: ext ? null : m.after ?? null,
+    isCost: !!m.is_cost,
+  })
+  const metrics = spec.metrics.filter((m) => metricDisplay(m, tier) != null).map(metricView)
+  const M = byId(metrics)
+
+  const quoteOk = (q) => (ext ? q.consent.external === 'granted' : q.consent.internal !== 'declined')
+  const quoteView = (q) => ({
+    id: q.id,
+    text: T(q.text, `quotes.${q.id}`),
+    name: ext ? null : q.speaker.name,
+    role: T(q.speaker.role ?? '', `quotes.${q.id}.role`) || null,
+    attribution: ext
+      ? (q.external_attribution ?? T([q.speaker.role, q.speaker.org].filter(Boolean).join(', '), `quotes.${q.id}`)) || 'Microsoft'
+      : [q.speaker.name, q.speaker.role].filter(Boolean).join(', '),
+    pending: q.consent.internal === 'pending',
+    use: q.use ?? [],
+  })
+  const quotes = (spec.quotes ?? []).filter(quoteOk).map(quoteView)
+  const Q = byId(quotes)
+  const pick = (id, use, exclude) => (id && Q[id]) || quotes.find((q) => q.use.includes(use) && q.id !== exclude) || null
+  const opening = pick(spec.story.quotes?.opening, 'opening', null)
+  const closing = pick(spec.story.quotes?.closing, 'closing', opening?.id)
+
+  const mediaOk = (m) => m.tiers.includes(tier) && (!ext || !['pending', 'declined'].includes(m.consent))
+  const media = (spec.media ?? []).filter(mediaOk).map((m) => ({
+    id: m.id, kind: m.kind, path: resolvePath(dir, m.path), caption: T(m.caption ?? '', `media.${m.id}`) || null,
+    alt: T(m.alt ?? m.caption ?? '', `media.${m.id}.alt`) || null, credit: m.credit ?? null, clip: m.clip ?? null,
+  }))
+  const MD = byId(media)
+
+  const s = spec.story
+  const section = (obj, fallbackHeading) => (obj ? { heading: T(obj.heading ?? fallbackHeading, 'heading') } : null)
+  const audiences = Object.fromEntries(Object.entries(spec.audiences ?? {}).map(([k, a]) => [k, { angle: T(a.angle, `audiences.${k}`), ask: T(a.ask ?? '', `audiences.${k}.ask`) || null }]))
+
+  const allowedTexts = []
+  for (const m of spec.metrics) {
+    if (metricDisplay(m, tier) == null) continue
+    const label = ext ? (m.external.label ?? m.label) : m.label
+    allowedTexts.push(metricDisplay(m, tier), label, m.scope ?? '')
+    if (!ext) {
+      allowedTexts.push(String(m.value ?? ''), m.as_of ?? '')
+      for (const p of [m.baseline, m.after]) if (p) allowedTexts.push(p.display ?? '', String(p.value ?? ''))
+    }
+  }
+  for (const n of spec.allowed_numbers ?? []) if (!ext || n.external !== false) allowedTexts.push(String(n.value))
+  const year = new Date().getFullYear()
+  allowedTexts.push(String(year), spec.meta.period?.start ?? '', spec.meta.period?.end ?? '')
+  const allowedNumbers = numberSet(allowedTexts)
+  for (const m of spec.metrics) if (ext && metricDisplay(m, tier) == null && m.external.fallback) for (const n of numberSet([m.external.fallback])) allowedNumbers.add(n)
+
+  const fmt = spec.formats ?? {}
+  return {
+    tier,
+    draft: ext && spec.approvals?.status !== 'approved',
+    marker: ext && spec.approvals?.status !== 'approved' ? LABELS.draftExternal : null,
+    storyFile: file,
+    storyDir: dir,
+    slug: spec.meta.slug,
+    label: T(spec.meta.label ?? LABELS.successStory, 'meta.label'),
+    title: T(spec.meta.title, 'meta.title'),
+    headline: T(spec.meta.headline, 'meta.headline'),
+    summary: T(spec.meta.summary, 'meta.summary'),
+    team: T(spec.meta.team, 'meta.team'),
+    period: spec.meta.period ?? null,
+    challenge: { ...section(s.challenge, LABELS.challenge), summary: TA(s.challenge.summary, 'story.challenge.summary'), points: TA(s.challenge.points, 'story.challenge.points') },
+    before: s.before ? { ...section(s.before, LABELS.before), points: TA(s.before.points, 'story.before.points') } : null,
+    approach: {
+      ...section(s.approach, LABELS.approach),
+      summary: TA(s.approach.summary, 'story.approach.summary'),
+      methods: s.approach.methods.map((m, i) => ({ method: m.method, name: methodInfo(m.method).name, verb: methodInfo(m.method).verb, text: T(m.text, `story.approach.methods[${i}]`) })),
+    },
+    unlocks: s.unlocks ? { ...section(s.unlocks, LABELS.unlocks), items: s.unlocks.items.map((u, i) => ({ title: T(u.title, `story.unlocks[${i}]`), text: T(u.text, `story.unlocks[${i}]`), kind: u.kind ?? null })) } : null,
+    results: {
+      ...section(s.results, LABELS.results),
+      summary: TA(s.results.summary, 'story.results.summary'),
+      hero: s.results.hero_metrics.map((id) => M[id]).filter(Boolean),
+      heroDropped: s.results.hero_metrics.filter((id) => !M[id]),
+      accomplished: TA(s.results.accomplished, 'story.results.accomplished'),
+      changePoints: TA(s.results.change_points, 'story.results.change_points'),
+    },
+    powerOfCi: s.power_of_ci ? { heading: T(s.power_of_ci.heading ?? LABELS.powerOfCi, 'power'), items: s.power_of_ci.items.map((p, i) => ({ lead: T(p.lead, `power[${i}]`), text: T(p.text, `power[${i}]`), pillar: pillarInfo(p.pillar) })) } : null,
+    next: T(s.next ?? '', 'story.next') || null,
+    quotes: { opening, closing, all: quotes },
+    audiences,
+    metrics,
+    media: { list: media, byId: MD },
+    quotePhoto: MD[fmt.one_pager?.quote_photo] ?? null,
+    backQuote: Q[fmt.one_pager?.back_quote] ?? closing,
+    challengeVisual: MD[fmt.deck?.challenge_visual] ?? null,
+    contacts: (spec.contacts ?? []).filter((c) => (c.tiers ?? ['internal']).includes(tier)).map((c) => ({ name: c.name, role: c.role, email: c.email ?? null })),
+    formats: {
+      video: { cut: 'exec-2min', voice: 'af_heart', speed: 1.0, pronunciations: {}, clips: [], ...(fmt.video ?? {}), script: (fmt.video?.script ?? []).map((sc, i) => ({ ...sc, lines: TA(sc.lines, `formats.video.script[${i}]`) })) },
+      deck: { case_slide: true, story_deck: true, ...(fmt.deck ?? {}) },
+      onePager: { ...(fmt.one_pager ?? {}), accentHeading: T(fmt.one_pager?.accent_heading ?? '', 'formats.one_pager.accent_heading') || null },
+      email: { variants: ['cvp-fyi', 'ebc-followup'], ...(fmt.email ?? {}) },
+    },
+    allowedNumbers,
+    year,
+  }
+}

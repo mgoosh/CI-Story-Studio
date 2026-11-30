@@ -1,0 +1,24 @@
+{
+  "name": "ci-story-studio",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Turns vetted Continuous Improvement work into Customer Zero stories (video, email, one-pager, deck) in CI format from one story spec.",
+  "type": "module",
+  "scripts": {
+    "cli": "node src/cli.mjs",
+    "test": "node --test test/",
+    "check-brand": "node src/cli.mjs check-brand"
+  },
+  "dependencies": {
+    "@huggingface/transformers": "^3.7.0",
+    "ajv": "^8.17.1",
+    "ajv-formats": "^3.0.1",
+    "kokoro-js": "^1.2.1",
+    "pptxgenjs": "^4.0.1",
+    "puppeteer-core": "^25.16.0",
+    "yaml": "^2.9.0"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}
