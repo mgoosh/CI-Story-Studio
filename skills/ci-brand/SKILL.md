@@ -1,0 +1,67 @@
+---
+name: ci-brand
+description: "Use when creating or reviewing any Microsoft Continuous Improvement (CI) branded deliverable, such as a Customer Zero case study, success story one-pager, EBC case slide, story deck, story video or story email, so it follows the CI format: story beats, CI vocabulary and pillars, colors, fonts, layouts and voice rules."
+---
+
+# CI brand and story format
+
+The CI team's established format for Customer Zero and success stories. Measured from the team's own reference
+materials (CI Case Study Template one-pager, EBC Case Slides, the KP and Louis Dreyfus EBC decks, the CI messaging
+framework) and from PPTX Builder's design system. Machine-readable values live in
+`C:\tools\ci-story-studio\brand\tokens.json`; CI Story Studio renders every format from them.
+
+## Story beats (in this order)
+
+1. **Headline**: an assertion that states the result ("Low-risk agents publish in 3 days, not 29"), under 55 characters.
+2. **The challenge**: context and stakes, why it mattered then. Two or three points.
+3. **What it was like before**: the lived experience in the practitioners' own words; analogies welcome.
+4. **How CI transformed**: the CI methods actually used (below), as concrete actions, not method names alone.
+5. **Key unlocks**: the AI, automation, policy or decision changes that made the difference (one to three).
+6. **Results**: two or three hero metrics, each traceable to a source, plus what is already delivered.
+7. **The power of CI**: one to three lessons, each a bold lead sentence plus one supporting sentence.
+8. **What it means for you**: the angle for the audience (EBC Chief AI Officer, Frontier Co customer, or Microsoft CVP)
+   and one question to open the conversation.
+9. **Quotes**: an opening and a closing voice, attributed by name internally and by role externally.
+
+## CI vocabulary and pillars
+
+- Methods: gemba walk, value stream map, bowler, kaizen, problem solving (drive to root cause), impact vs. effort,
+  rapid experiments, sustainment (standard work), AI prototyping.
+- Pillars (messaging framework): Set Clear Ambition & Accountability; Make the Invisible Visible; Design & Execute
+  Better; Live Rapid Cycles of Learning. Plan, Do, Check, Adjust.
+- Positioning: CI is how Microsoft turns ambition into action, the operating system for transformation. AI plus CI:
+  fix the process first, then let AI remove real work instead of automating waste.
+
+## Visual standard
+
+| Token | Value | Use |
+|---|---|---|
+| Burgundy | #73262F | Titles on slides, metric values, section heads |
+| Title gradient | #702573 to #FF5C39 (purple at left, coral at right) | One-pager and video display titles |
+| Plum | #702573 | Back-page headlines, accomplished lists |
+| Magenta / coral | #8B2E72 / #FD5B3E | Diagrams and icon badge gradient (#8C3071 to #F85946) |
+| Navy band | #091F2C with sky #8DC8E8 text | "The Power of CI" band |
+| Quote | #463668 text with a #8661C5 bar | Quotes |
+| Card gradient | #FFEDE8 to #FBE3E4 to #EDD2E9 | Soft panels |
+| Brand rule | #0078D4 to #8388FA to #C16BFF to #D866F3 to #EE8BAB to #FEA875 | Thin line above the navy band |
+
+- Fonts: Segoe Sans Display Semibold (display titles), Segoe Sans Text (body), Segoe Sans Display Semilight ("The Power
+  of CI"); decks use Segoe UI Semibold and Segoe UI (PPTX Builder). Segoe Sans lives in the Office cloud-font cache.
+- One-pager (8.5x11, front and back): hero art band with the Microsoft logo, the label "Continuous Improvement Success
+  Story" and a gradient title; left column summary sentence and stacked hero metrics; two text columns (challenge and
+  approach, headings in burgundy caps); quote with circular photo. Back: gradient card (before, accomplished),
+  key unlocks with icon tiles, brand rule, navy band with "The Power of CI to Transform the Way We Work" and a numbered
+  list, copyright line.
+- EBC case slide (16:9): burgundy assertion title; rounded panels "The Challenge" (bullets plus a visual or a big stat)
+  and "How CI Transformed" (2x2 gradient icon badges); gradient results band with two change bullets, an arrow and two
+  hero metrics. PPTX Builder template `ebc-case-slide`.
+
+## Voice rules
+
+- Action titles state the finding, under about 55 characters at title size; push detail into the subtitle.
+- Active voice; no throat-clearing ("The plan calls for...", "This is the checkpoint where...").
+- Never use em dashes, en dashes or arrow characters; use commas, colons or parentheses. Write ranges as 20-30.
+- Metric forms: 60%, >60%, 70%+, ~3 days, 5x, 6 weeks, 1.1 GW, 25K+. Spell out small counts in prose ("four teams").
+- Every number traces to a source. Cost figures never go external; external numbers use approved rounded forms.
+- External versions name roles, never people, teams or codenames, and carry "DRAFT, pending approval for external use"
+  until an approver signs off.
