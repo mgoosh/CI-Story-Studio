@@ -71,8 +71,11 @@ const commands = {
       const outDir = a.out ? resolve(a.out, tier, version) : outputDir(loaded.file, tier, version)
       mkdirSync(outDir, { recursive: true })
       const manifestFile = join(outDir, 'manifest.json')
-      if (existsSync(manifestFile) && !a.force) { console.error(`${outDir} already holds a build; pass --version vN or --force`); return 1 }
-      const manifest = { story: loaded.file, slug: view.slug, tier, version, builtAt: new Date().toISOString(), marker: view.marker, outDir, formats: {} }
+      const previous = existsSync(manifestFile) ? JSON.parse(readFileSync(manifestFile, 'utf8')) : null
+      const clash = previous ? formats.filter((f) => previous.formats?.[f]) : []
+      if (clash.length && !a.force) { console.error(`${outDir} already has ${clash.join(', ')}; pass --version vN for a new version or --force to rebuild`); return 1 }
+      // Formats can be added to a version one at a time (the video takes longest); the manifest keeps them all.
+      const manifest = { story: loaded.file, slug: view.slug, tier, version, builtAt: new Date().toISOString(), marker: view.marker, outDir, formats: { ...(previous?.formats ?? {}) } }
       for (const f of formats) {
         const mod = await import(FORMATS[f].module)
         const name = deliverableName(view.title, FORMATS[f].kind, tier, version)
