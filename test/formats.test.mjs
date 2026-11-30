@@ -1,0 +1,71 @@
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import { caseSlideData, storyDeckData } from '../src/deck/index.mjs'
+import { emailContent, emailTexts } from '../src/email/index.mjs'
+import { loadStory, viewFor } from '../src/lib/spec.mjs'
+import { untracedNumbers, vetBuild } from '../src/vetting/vet.mjs'
+
+const FIXTURE = new URL('../fixtures/contoso/story.yaml', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')
+const loaded = loadStory(FIXTURE)
+const internal = viewFor(loaded, 'internal')
+const external = viewFor(loaded, 'external')
+
+test('number tracing ignores list ordinals but flags figures outside the tier', () => {
+  assert.deepEqual(untracedNumbers('2.', external.allowedNumbers), [])
+  assert.deepEqual(untracedNumbers('Onboarding is 68% faster', external.allowedNumbers), ['68%'])
+  assert.deepEqual(untracedNumbers('Onboarding is >65% faster', external.allowedNumbers), [])
+})
+
+test('Gate B/C flags leaked names, dashes, untraced numbers and a missing draft marker', () => {
+  const manifest = { formats: { email: { files: [], texts: [
+    { where: 'a', text: 'Adele Vance said it best' },
+    { where: 'b', text: 'Faster \u2014 and cheaper' },
+    { where: 'c', text: 'Saved $1.2M a year' },
+  ] } } }
+  const v = vetBuild(loaded, external, manifest, { privacy: false })
+  const all = v.errors.map((e) => e.message).join('\n')
+  assert.match(all, /names Adele Vance/)
+  assert.match(all, /em dash/)
+  assert.match(all, /untraced number\(s\) \$1\.2M/)
+  assert.match(all, /draft marker .* is missing/)
+})
+
+test('case slide and story deck carry tier-correct figures and the draft marker', () => {
+  const ext = JSON.stringify({ c: caseSlideData(external), d: storyDeckData(external, 'ebc') })
+  assert.ok(ext.includes('>65%') && !ext.includes('68%') && !ext.includes('Adele Vance') && !ext.includes('$1.2M'))
+  assert.ok(ext.includes(external.marker))
+  const int = JSON.stringify(caseSlideData(internal))
+  assert.ok(int.includes('68%') && !int.includes(external.marker))
+})
+
+test('email variants follow the tier and report every visible string', () => {
+  const fyi = emailContent(internal, 'cvp-fyi')
+  assert.match(fyi.subject, /^FYI, a Customer Zero story: Partner onboarding 68% faster/)
+  const follow = emailTexts(emailContent(external, 'ebc-followup')).map((t) => t.text).join('\n')
+  assert.ok(follow.includes(external.marker) && follow.includes('>65%') && !follow.includes('Adele'))
+})
+
+test('metadata scrub removes people and tenant metadata but keeps a valid package', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'cz-scrub-'))
+  const pptx = join(dir, 'deck.pptx')
+  const script = `
+import zipfile
+from pptx import Presentation
+prs = Presentation()
+prs.slides.add_slide(prs.slide_layouts[6])
+prs.core_properties.author = "Adele Vance"
+prs.core_properties.last_modified_by = "Adele Vance"
+prs.save(r"${pptx}")
+with zipfile.ZipFile(r"${pptx}", "a") as z:
+    z.writestr("customXml/item1.xml", "<x>https://contoso.sharepoint.com/sites/secret</x>")
+`
+  writeFileSync(join(dir, 'make.py'), script)
+  execFileSync('python', [join(dir, 'make.py')])
+  execFileSync('python', [new URL('../src/vetting/scrub_pptx.py', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'), pptx, '--title', 'Story'])
+  const check = execFileSync('python', ['-c', `import zipfile; from pptx import Presentation; p = Presentation(r"${pptx}"); z = zipfile.ZipFile(r"${pptx}"); print(p.core_properties.author, p.core_properties.last_modified_by, any(n.startswith("customXml/") for n in z.namelist()), len(p.slides))`], { encoding: 'utf8' }).trim()
+  assert.equal(check, 'Microsoft Microsoft False 1')
+})
