@@ -36,6 +36,7 @@ export function lintStory(loaded) {
 
   const all = strings(spec)
   for (const { path, value } of all) {
+    if (/\bTODO\b/.test(value)) errors.push({ path, message: `unfinished: "${value.slice(0, 80)}"` })
     if (BOOKKEEPING.test(path)) continue
     for (const f of forbiddenChars(value)) errors.push({ path, message: `${f.name} in "...${f.context}..." (use a comma, colon or parentheses)` })
     if (NARRATIVE.test(path)) {

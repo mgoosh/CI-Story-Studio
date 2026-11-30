@@ -1,0 +1,88 @@
+# Customer Zero story spec. One file per story; every format and tier is generated from it.
+# Fill every TODO (Gate A refuses to build while any remain). Run: node src/cli.mjs lint "<this file>"
+#
+# Rules of the CI voice: action titles that state the result; active voice; no em or en dashes and no arrows (use
+# commas, colons or parentheses). Numbers in narrative text come from metrics, written as {{metric-id}} placeholders,
+# so the internal tier shows the exact figure and the external tier shows the approved form. Any other number needs an
+# allowed_numbers entry with its source.
+schema_version: "1.0"
+
+meta:
+  slug: SLUG
+  title: "TODO: Title Case Story Title, Up to Two Lines on the One-Pager"
+  headline: "TODO: result-first headline, e.g. Cycle time cut {{metric-id}}"
+  summary: "TODO: <team> used Continuous Improvement to <outcome>."
+  team: "TODO: team name as used internally"
+  ci_practitioners:
+    - { name: "TODO: practitioner name", role: "TODO: role" }
+  period: { start: 2026-01, end: 2026-06 }
+  status: draft
+  owner: "TODO: who maintains this spec"
+
+audiences:
+  ebc: { angle: "TODO: what this means for a Chief AI Officer at a customer", ask: "TODO: question to open the conversation" }
+  frontier: { angle: "TODO: what an end customer can copy from Microsoft", ask: "TODO" }
+  cvp: { angle: "TODO: why a Microsoft CVP should care", ask: "TODO" }
+
+story:
+  challenge:
+    heading: "TODO: assertion heading for the challenge"
+    summary:
+      - "TODO: context and stakes in two or three sentences, with {{metric-id}} placeholders for numbers."
+    points:
+      - "TODO: challenge point one"
+      - "TODO: challenge point two"
+  before:
+    heading: What it was like before
+    points:
+      - "TODO: the lived experience, in the practitioner's words"
+  approach:
+    heading: How CI transformed
+    summary:
+      - "TODO: what the CI team did, in two or three sentences."
+    methods:
+      - { method: gemba, text: "TODO: what the gemba walk covered" }
+      - { method: kaizen, text: "TODO: what the kaizen redesigned" }
+  unlocks:
+    heading: Key unlocks
+    items:
+      - { title: "TODO: unlock", kind: ai, text: "TODO: what changed and why it mattered" }
+  results:
+    heading: Results
+    summary:
+      - "TODO: the result in one or two sentences, with {{metric-id}} placeholders."
+    hero_metrics: [metric-id]
+    accomplished:
+      - "TODO: something already delivered"
+    change_points:
+      - "TODO: what changed, for the case slide results band"
+  power_of_ci:
+    items:
+      - { lead: "TODO: lesson.", text: "TODO: why it worked", pillar: visible }
+  quotes: {}
+
+metrics:
+  - id: metric-id
+    value: 0
+    display: "TODO"
+    label: "TODO: reads after the value"
+    kind: percent
+    source: { ref: src-main, locator: "TODO: slide, page or timestamp" }
+    confidence: reported
+    external: { allowed: false, fallback: "TODO: words used externally instead" }
+
+quotes: []
+
+entities:
+  - { match: "TODO: practitioner name", kind: person, external: "TODO: role-only wording" }
+
+sources:
+  - { id: src-main, kind: deck, title: "TODO: source title", path: "TODO: path or URL", sensitivity: unknown }
+
+formats:
+  video: { voice: af_heart }
+  deck: { case_slide: true, story_deck: true }
+  email: { variants: [cvp-fyi, ebc-followup] }
+
+approvals:
+  status: not-requested

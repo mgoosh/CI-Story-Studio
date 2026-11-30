@@ -77,10 +77,8 @@ try {
     Write-Output ("{0} -> {1} ({2:N0} chars)" -f [IO.Path]::GetFileName($f), $out, $sb.Length)
   }
 } finally {
-  if ($ppt) { $ppt.Quit(); [System.Runtime.InteropServices.Marshal]::ReleaseComObject($ppt) | Out-Null }
-  if ($word) { $word.Quit([ref]0); [System.Runtime.InteropServices.Marshal]::ReleaseComObject($word) | Out-Null }
-  Start-Sleep -Milliseconds 800
-  Get-Process POWERPNT -ErrorAction SilentlyContinue | Where-Object { $beforePpt -notcontains $_.Id -and (-not $_.MainWindowTitle -or $_.MainWindowTitle -eq 'PowerPoint') } | ForEach-Object { Stop-Process -Id $_.Id -Force }
-  Get-Process WINWORD -ErrorAction SilentlyContinue | Where-Object { $beforeWord -notcontains $_.Id -and -not $_.MainWindowTitle } | ForEach-Object { Stop-Process -Id $_.Id -Force }
+  # PowerPoint and Word are single-instance and may be shared with other scripts: quit only when nothing else is open.
+  if ($ppt) { $n = 0; try { $n = $ppt.Presentations.Count } catch { }; if ($n -eq 0) { try { $ppt.Quit() } catch { } }; [System.Runtime.InteropServices.Marshal]::ReleaseComObject($ppt) | Out-Null }
+  if ($word) { $n = 0; try { $n = $word.Documents.Count } catch { }; if ($n -eq 0) { try { $word.Quit([ref]0) } catch { } }; [System.Runtime.InteropServices.Marshal]::ReleaseComObject($word) | Out-Null }
   Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
 }

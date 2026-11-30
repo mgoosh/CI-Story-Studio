@@ -8,18 +8,19 @@ import YAML from 'yaml'
 import { formatLint, lintStory } from './lib/lint.mjs'
 import { loadStory, TIERS, viewFor } from './lib/spec.mjs'
 import { tokens } from './lib/brand.mjs'
-import { deliverableName, outputDir, PPT_BUILDER, ROOT, storyDirOf, workDir } from './lib/paths.mjs'
+import { deliverableName, outputDir, PPT_BUILDER, ROOT, STORIES, storyDirOf, workDir } from './lib/paths.mjs'
 import { formatVet, vetBuild } from './vetting/vet.mjs'
 
 const HELP = `CI Story Studio
 
+  node src/cli.mjs new <slug> [--dir <stories folder>]  Start a story folder from the template (default: the OneDrive library)
+  node src/cli.mjs extract <files or folders> --slug <slug>   Source files to text in work/<slug>/sources (encrypted files via Office)
   node src/cli.mjs lint <story.yaml>                    Gate A checks (schema, sources, numbers, names, voice)
+  node src/cli.mjs interview <story.yaml>               15-minute interview guide for the gaps Gate A found
   node src/cli.mjs view <story.yaml> --tier external    Print the resolved view a renderer receives
-  node src/cli.mjs build <story.yaml> --formats deck,onepager,email,video --tier internal|external|both [--version v1]
-  node src/cli.mjs vet <story.yaml> --tier external [--version v1]   Gate B/C checks on built outputs
-  node src/cli.mjs packet <story.yaml> [--version v1]   External sign-off packet (every claim with its source)
-  node src/cli.mjs interview <story.yaml>               Interview guide for the gaps Gate A found
-  node src/cli.mjs new <slug> [--dir <stories folder>]  Start a story folder from the template
+  node src/cli.mjs build <story.yaml> [--formats deck,onepager,email,video] [--tier internal|external|both] [--version v2] [--audience ebc|frontier|cvp]
+                                                        Build deliverables (versioned, never overwritten) and run Gate B/C
+  node src/cli.mjs packet <story.yaml> [--version v1]   External sign-off packet (HTML + PDF) in <story>/approvals
   node src/cli.mjs check-brand                          Compare brand tokens with PPTX Builder's design.ts
 `
 
@@ -109,6 +110,36 @@ const commands = {
     console.log(formatLint(r, `Gate A: ${loaded.spec.meta?.slug ?? a._[1]}`))
     return r.errors.length ? 1 : 0
   },
+  async extract(a) {
+    const { extractSources } = await import('./intake/extract.mjs')
+    const files = a._.slice(1)
+    if (!files.length || !a.slug) { console.error('usage: extract <file or folder> [...] --slug <story-slug>'); return 2 }
+    const out = workDir(a.slug, 'sources')
+    const results = extractSources(files.map((f) => resolve(f)), out)
+    for (const r of results) console.log(`${r.status.padEnd(16)} ${r.file}${r.out ? `\n                 -> ${r.out}` : ''}`)
+    return results.some((r) => /^error/.test(r.status)) ? 1 : 0
+  },
+  async interview(a) {
+    const { interviewGuide } = await import('./intake/interview.mjs')
+    console.log(`interview guide: ${interviewGuide(loadStory(a._[1]))}`)
+    return 0
+  },
+  async packet(a) {
+    const { writePacket } = await import('./vetting/packet.mjs')
+    const files = await writePacket(loadStory(a._[1]), { version: a.version, pdf: !a['no-pdf'] })
+    for (const f of files) console.log(`sign-off packet: ${f}`)
+    return 0
+  },
+  async new(a) {
+    const slug = a._[1]
+    if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(slug ?? '')) { console.error('usage: new <slug> (lowercase words joined by hyphens)'); return 2 }
+    const dir = join(a.dir ? resolve(a.dir) : STORIES, slug)
+    if (existsSync(join(dir, 'story.yaml'))) { console.error(`${dir} already has a story.yaml`); return 1 }
+    for (const d of ['', 'sources', 'interview', 'approvals', 'media', 'outputs']) mkdirSync(join(dir, d), { recursive: true })
+    writeFileSync(join(dir, 'story.yaml'), readFileSync(join(ROOT, 'templates', 'story.template.yaml'), 'utf8').replace('slug: SLUG', `slug: ${slug}`))
+    console.log(`new story: ${join(dir, 'story.yaml')}\nfill the TODOs, then: node src/cli.mjs lint "${join(dir, 'story.yaml')}"`)
+    return 0
+  },
   async view(a) {
     const v = viewFor(loadStory(a._[1]), a.tier ?? 'internal')
     const printable = { ...v, allowedNumbers: [...v.allowedNumbers].sort((x, y) => x - y), media: v.media.list }
@@ -138,7 +169,7 @@ export async function main(argv = process.argv.slice(2)) {
     console.error(`unknown command '${cmd}'\n${HELP}`)
     return 2
   }
-  if (!['help', 'check-brand', 'new'].includes(cmd) && (!a._[1] || !existsSync(resolve(a._[1])))) {
+  if (!['help', 'check-brand', 'new', 'extract'].includes(cmd) && (!a._[1] || !existsSync(resolve(a._[1])))) {
     console.error(`${cmd}: story file not found: ${a._[1] ?? '(none)'}`)
     return 2
   }
