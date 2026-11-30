@@ -51,11 +51,16 @@ function readNames(buf) {
   }
   const os2 = tables['OS/2']
   out.weight = os2 ? buf.readUInt16BE(os2.offset + 4) : 400
+  out.italic = os2 ? (buf.readUInt16BE(os2.offset + 62) & 1) === 1 : false
   return out
 }
 
 let fontCache = null
-/** Segoe Sans faces found locally: [{family, subfamily, weight, style, path}]. Empty when Office never cached them. */
+/**
+ * Segoe Sans faces found locally: [{family, subfamily, weight, style, path}]. Empty when Office never cached them.
+ * The family is the cache folder name ("Segoe Sans Text", "Segoe Sans Display"), the name Office itself uses; the
+ * fonts' own typographic family is "Segoe Sans" for both, so it cannot tell Text from Display.
+ */
 export function brandFontFiles() {
   if (fontCache) return fontCache
   const dir = join(process.env.LOCALAPPDATA ?? '', 'Microsoft', 'FontCache', '4', 'CloudFonts')
@@ -68,9 +73,8 @@ export function brandFontFiles() {
         const path = join(dir, fam, f)
         try {
           const n = readNames(readFileSync(path))
-          const family = n[16] ?? n[1] ?? fam
           const subfamily = n[17] ?? n[2] ?? 'Regular'
-          faces.push({ family, subfamily, weight: n.weight, style: /italic/i.test(subfamily) ? 'italic' : 'normal', path })
+          faces.push({ family: fam, subfamily, weight: n.weight, style: n.italic ? 'italic' : 'normal', path })
         } catch { /* unreadable cache entry: skip */ }
       }
     }

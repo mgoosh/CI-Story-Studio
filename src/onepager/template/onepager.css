@@ -1,0 +1,83 @@
+/* CI one-pager: front/back, 8.5x11in portrait. Positions follow the CI Case Study template (inches from the page
+   top-left); autofit.js sets the --size variables and the computed metric/quote positions. */
+@page { size: 8.5in 11in; margin: 0; }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+body {
+  background: #E6E4E1; color: #000; font-family: var(--font-text);
+  font-kerning: normal; font-variant-ligatures: none; text-rendering: geometricPrecision;
+}
+@media screen { body { padding: .3in 0; } .page + .page { margin-top: .3in; } }
+.page { position: relative; width: 8.5in; height: 11in; margin: 0 auto; overflow: hidden; background: #fff; break-after: page; }
+.page:last-of-type { break-after: auto; }
+.page > * { position: absolute; }
+ul, ol { list-style: none; }
+.bul { display: inline-block; }
+
+.marker {
+  right: .5in; top: .47in; padding: .045in .13in; border: .75pt solid var(--burgundy); border-radius: .2in;
+  background: rgba(255, 255, 255, .92); color: var(--burgundy); font: 600 8pt/1.2 var(--font-text); letter-spacing: .01em; white-space: nowrap; text-align: center;
+}
+.back .marker { top: .36in; }
+
+/* ---------- front ---------- */
+.hero { left: 0; top: 0; width: 8.5in; height: 3in; object-fit: cover; object-position: 50% 50%; }
+.logo { left: .5in; top: .5in; width: 1.157in; height: .248in; }
+.label { left: .5in; top: 1.327in; width: 4.6in; font: 600 12pt/1.2 var(--font-text); color: #000; }
+.title { left: .5in; top: 1.977in; width: 6.72in; font: 600 var(--title, 28pt)/1.2 var(--font-display); letter-spacing: -.5pt; color: var(--plum); }
+.summary { left: .507in; top: 3.248in; width: 2.19in; font: 600 var(--summary, 18pt)/1.2 var(--font-display); color: var(--burgundy); }
+.metrics { left: .549in; top: 5.806in; width: 2.06in; }
+.metric + .metric { margin-top: var(--metric-gap, .6in); }
+.mv { font: 700 var(--mv, 28pt)/1.2 var(--font-text); color: var(--burgundy); }
+.ml { font: 700 var(--ml, 14pt)/1.2 var(--font-text); color: var(--text); }
+.col { top: 3.207in; width: 2.445in; font: 400 var(--body, 12pt)/1.2 var(--font-text); color: #000; }
+.col.challenge { left: 2.808in; }
+.col.approach { left: 5.555in; }
+.col h2 { font: 700 var(--body, 12pt)/1.2 var(--font-text); color: var(--burgundy); text-transform: uppercase; text-wrap: balance; }
+.col p { margin-top: 6pt; }
+.quote { left: 5.528in; right: .3in; bottom: .45in; padding-left: .34in; }
+.quote.wide { left: 2.808in; right: .5in; }
+.qbar { position: absolute; left: 0; top: 0; bottom: 0; width: .042in; border-radius: .021in; background: var(--quote-bar); }
+.qtext p { font: 600 var(--quote-size, 12pt)/1.22 var(--font-text); color: var(--quote); }
+.qtext .qa { font-size: var(--quote-attr, 11pt); line-height: 1.2; margin-top: 6pt; }
+.qtext .qh { font: 700 var(--quote-size, 12pt)/1.22 var(--font-text); color: var(--burgundy); text-transform: uppercase; margin-bottom: 4pt; }
+.callout .qtext .q { font-weight: 400; color: var(--text); }
+.callout .qtext .qa { font-weight: 600; font-style: italic; color: var(--quote); }
+.photo { position: absolute; right: calc(100% + .373in); top: 50%; width: 1.11in; height: 1.11in; margin-top: -.555in; border-radius: 50%; object-fit: cover; }
+
+/* ---------- back ---------- */
+.band { left: 0; top: 6.195in; width: 8.5in; height: 4.805in; background: var(--navy); }
+.rule { left: 0; top: 6.185in; width: 8.5in; height: .093in; background: var(--grad-rule); }
+.card {
+  left: .293in; top: .306in; width: 4.218in; height: 6.338in; border-radius: .125in; border: 1pt solid #fff;
+  background: var(--grad-card); box-shadow: 2px 2px 26px rgba(0, 0, 0, .06);
+}
+.card-content { left: .577in; top: .634in; width: 3.771in; }
+.card-title { width: 3.65in; font: 600 var(--card-title, 20pt)/1.08 var(--font-display); color: var(--slate); text-wrap: balance; }
+.card-body { margin-top: var(--card-top, .21in); }
+.card-body h3 { font: 600 var(--card-h, 16pt)/1.2 var(--font-display); color: #404040; text-wrap: balance; }
+.card-body h3.acc-h { font-family: var(--font-text); color: #902C93; }
+.card-body ul + h3 { margin-top: var(--card-hgap, .2in); }
+.card-body li { padding-left: .19in; margin-top: var(--card-gap, 6pt); font: 400 var(--card-b, 12pt)/var(--card-lh, 1.56) var(--font-text); color: #0D0D0D; }
+.card-body .bul { width: .19in; margin-left: -.19in; }
+.card-body .checks .bul { font-family: 'Segoe UI Symbol', var(--font-text); color: #902C93; }
+.unlocks { left: 4.764in; top: .941in; width: 3.57in; }
+.unlocks-h { margin-left: .592in; width: 2.977in; font: 600 var(--ul-h, 20pt)/1.08 var(--font-display); color: var(--plum); text-wrap: balance; }
+.unlock { position: relative; margin-top: var(--ul-gap, .3in); padding-left: .592in; }
+.unlocks-h + .unlock { margin-top: var(--ul-first, .26in); }
+.tile { position: absolute; left: 0; top: .012in; width: .391in; height: .391in; border-radius: .07in; background: #fff; box-shadow: 0 1px 5px rgba(0, 0, 0, .14); }
+.icon { position: absolute; left: .0705in; top: .0825in; width: .25in; height: .25in; }
+.ut { font: 600 var(--ul-t, 12pt)/1.56 var(--font-text); color: #000; text-wrap: balance; }
+.ud { font: 400 var(--ul-d, 11pt)/var(--ul-lh, 1.56) var(--font-text); color: #000; }
+.power-h { left: .336in; top: 6.979in; width: 2.331in; text-align: right; font: 350 var(--pw-h, 24pt)/1.2 var(--font-display); color: var(--sky); text-wrap: balance; }
+.power { left: 3.106in; top: 6.997in; width: 4.9in; }
+.power li { padding-left: .5in; font: 400 var(--pw, 12pt)/var(--pw-lh, 1.44) var(--font-text); color: #fff; }
+.power li + li { margin-top: var(--pw-gap, 6.5pt); }
+.power.plain li { padding-left: 0; }
+.power .bul { width: .5in; margin-left: -.5in; font: 700 calc(var(--pw, 12pt) * 1.5)/0 var(--font-text); color: var(--sky); }
+.power b { font-weight: 700; color: var(--sky); }
+.bquote { left: .5in; width: 6.3in; bottom: .72in; padding-left: .3in; }
+.bquote .qbar { background: var(--ms-blue); }
+.bq p { font: 600 var(--bq, 12pt)/1.3 var(--font-text); color: var(--sky); }
+.bq .qa { font-size: var(--bq-a, 11pt); line-height: 1.2; color: #fff; margin-top: 6pt; }
+.copyright { right: .5in; top: 10.567in; width: 3.49in; text-align: right; font: 400 8pt/1.2 var(--font-text); color: #fff; }
