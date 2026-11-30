@@ -32,10 +32,13 @@ export function workDir(slug, ...parts) {
   return dir
 }
 
-/** File-name stem for deliverables, e.g. "Agents Unlocked - One-pager (internal) v1". */
+/** File-name stem for deliverables, e.g. "Agents, Unlocked - One-pager (internal) v1". Uses the short title (text before a
+ * colon, capped at a word boundary) so OneDrive paths stay well under the Windows 260-character limit. */
 export function deliverableName(title, kind, tier, version) {
-  const clean = title.replace(/[\\/:*?"<>|]+/g, '').replace(/\s+/g, ' ').trim()
-  return `${clean} - ${kind} (${tier}) ${version}`
+  let short = title.split(':')[0].replace(/[\\/:*?"<>|]+/g, '').replace(/\s+/g, ' ').trim()
+  if (short.length > 48) short = short.replace(/\s+(with|through|using|by|for|to)\s.*$/i, '')
+  if (short.length > 48) short = short.slice(0, 48).replace(/\s+\S*$/, '')
+  return `${short} - ${kind} (${tier}) ${version}`
 }
 
 export const isInside = (child, parent) => resolve(child).toLowerCase().startsWith(resolve(parent).toLowerCase())

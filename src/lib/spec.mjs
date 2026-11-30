@@ -87,13 +87,13 @@ export function metricDisplay(m, tier) {
 export function fillPlaceholders(text, spec, tier, where = '') {
   if (typeof text !== 'string') return text
   const M = byId(spec.metrics)
-  return text.replace(PLACEHOLDER_RE, (_, id) => {
+  return text.replace(PLACEHOLDER_RE, (_, id, offset, str) => {
     const m = M[id]
     if (!m) throw new Error(`${where}: placeholder {{${id}}} names no metric`)
-    const d = metricDisplay(m, tier)
-    if (d != null) return d
-    if (m.external.fallback) return m.external.fallback
-    throw new Error(`${where}: {{${id}}} is not allowed externally and has no external.fallback`)
+    let out = metricDisplay(m, tier) ?? m.external.fallback
+    if (out == null) throw new Error(`${where}: {{${id}}} is not allowed externally and has no external.fallback`)
+    if (/(^\s*|[.!?:]\s+)$/.test(str.slice(0, offset))) out = out[0].toUpperCase() + out.slice(1)
+    return out
   })
 }
 
@@ -116,6 +116,7 @@ export function viewFor(loaded, tier) {
     .map((s, i) => T(typeof s === 'string' ? s : s.text, `${where}[${i}]`))
 
   // External metrics expose only the approved display and label: exact values and before/after points stay internal.
+  const SRC = byId(spec.sources)
   const metricView = (m) => ({
     id: m.id,
     display: metricDisplay(m, tier),
@@ -128,6 +129,7 @@ export function viewFor(loaded, tier) {
     baseline: ext ? null : m.baseline ?? null,
     after: ext ? null : m.after ?? null,
     isCost: !!m.is_cost,
+    sourceNote: ext ? null : [SRC[m.source.ref]?.title, m.source.locator, m.as_of && `as of ${m.as_of}`].filter(Boolean).join(', '),
   })
   const metrics = spec.metrics.filter((m) => metricDisplay(m, tier) != null).map(metricView)
   const M = byId(metrics)
@@ -159,6 +161,12 @@ export function viewFor(loaded, tier) {
 
   const s = spec.story
   const section = (obj, fallbackHeading) => (obj ? { heading: T(obj.heading ?? fallbackHeading, 'heading') } : null)
+  // Metrics a beat's text references, in order, limited to the tier (used for stat callouts).
+  const referenced = (...texts) => {
+    const ids = []
+    for (const t of strings(texts)) for (const m of t.value.matchAll(PLACEHOLDER_RE)) if (!ids.includes(m[1])) ids.push(m[1])
+    return ids.map((id) => M[id]).filter(Boolean)
+  }
   const audiences = Object.fromEntries(Object.entries(spec.audiences ?? {}).map(([k, a]) => [k, { angle: T(a.angle, `audiences.${k}`), ask: T(a.ask ?? '', `audiences.${k}.ask`) || null }]))
 
   const allowedTexts = []
@@ -168,7 +176,9 @@ export function viewFor(loaded, tier) {
     allowedTexts.push(metricDisplay(m, tier), label, m.scope ?? '')
     if (!ext) {
       allowedTexts.push(String(m.value ?? ''), m.as_of ?? '')
-      for (const p of [m.baseline, m.after]) if (p) allowedTexts.push(p.display ?? '', String(p.value ?? ''))
+      for (const p of [m.baseline, m.after]) if (p) allowedTexts.push(p.display ?? '', String(p.value ?? ''), p.as_of ?? '')
+      // Internal speaker notes cite sources; their slide numbers and dates are bookkeeping, not claims.
+      allowedTexts.push(SRC[m.source.ref]?.title ?? '', m.source.locator ?? '')
     }
   }
   for (const n of spec.allowed_numbers ?? []) if (!ext || n.external !== false) allowedTexts.push(String(n.value))
@@ -191,7 +201,7 @@ export function viewFor(loaded, tier) {
     summary: T(spec.meta.summary, 'meta.summary'),
     team: T(spec.meta.team, 'meta.team'),
     period: spec.meta.period ?? null,
-    challenge: { ...section(s.challenge, LABELS.challenge), summary: TA(s.challenge.summary, 'story.challenge.summary'), points: TA(s.challenge.points, 'story.challenge.points') },
+    challenge: { ...section(s.challenge, LABELS.challenge), summary: TA(s.challenge.summary, 'story.challenge.summary'), points: TA(s.challenge.points, 'story.challenge.points'), metrics: referenced(s.challenge.summary, s.challenge.points) },
     before: s.before ? { ...section(s.before, LABELS.before), points: TA(s.before.points, 'story.before.points') } : null,
     approach: {
       ...section(s.approach, LABELS.approach),
@@ -216,7 +226,8 @@ export function viewFor(loaded, tier) {
     quotePhoto: MD[fmt.one_pager?.quote_photo] ?? null,
     backQuote: Q[fmt.one_pager?.back_quote] ?? closing,
     challengeVisual: MD[fmt.deck?.challenge_visual] ?? null,
-    contacts: (spec.contacts ?? []).filter((c) => (c.tiers ?? ['internal']).includes(tier)).map((c) => ({ name: c.name, role: c.role, email: c.email ?? null })),
+    // External outputs name a cleared contact and role only; the presenter shares contact details directly.
+    contacts: (spec.contacts ?? []).filter((c) => (c.tiers ?? ['internal']).includes(tier)).map((c) => ({ name: c.name, role: c.role, email: ext ? null : c.email ?? null })),
     formats: {
       video: { cut: 'exec-2min', voice: 'af_heart', speed: 1.0, pronunciations: {}, clips: [], ...(fmt.video ?? {}), script: (fmt.video?.script ?? []).map((sc, i) => ({ ...sc, lines: TA(sc.lines, `formats.video.script[${i}]`) })) },
       deck: { case_slide: true, story_deck: true, ...(fmt.deck ?? {}) },

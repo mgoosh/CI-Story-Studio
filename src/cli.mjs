@@ -1,13 +1,15 @@
 #!/usr/bin/env node
 // CI Story Studio command line. Run `node src/cli.mjs help` for commands.
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { spawnSync } from 'node:child_process'
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { basename, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import YAML from 'yaml'
 import { formatLint, lintStory } from './lib/lint.mjs'
-import { loadStory, viewFor } from './lib/spec.mjs'
+import { loadStory, TIERS, viewFor } from './lib/spec.mjs'
 import { tokens } from './lib/brand.mjs'
-import { PPT_BUILDER } from './lib/paths.mjs'
+import { deliverableName, outputDir, PPT_BUILDER, ROOT, storyDirOf, workDir } from './lib/paths.mjs'
+import { formatVet, vetBuild } from './vetting/vet.mjs'
 
 const HELP = `CI Story Studio
 
@@ -33,7 +35,74 @@ export function args(argv) {
   return out
 }
 
+const FORMATS = {
+  deck: { module: './deck/index.mjs', kind: 'Deck' },
+  onepager: { module: './onepager/index.mjs', kind: 'One-pager' },
+  email: { module: './email/index.mjs', kind: 'Email' },
+  video: { module: './video/index.mjs', kind: 'Video' },
+}
+
+/** Next free version folder (v1, v2, ...) across both tiers, so internal and external builds of one run share a version. */
+function nextVersion(storyFile) {
+  const base = join(storyDirOf(storyFile), 'outputs')
+  let n = 1
+  for (const tier of TIERS) {
+    const dir = join(base, tier)
+    if (!existsSync(dir)) continue
+    for (const d of readdirSync(dir)) { const m = d.match(/^v(\d+)$/); if (m) n = Math.max(n, Number(m[1]) + 1) }
+  }
+  return `v${n}`
+}
+
 const commands = {
+  async build(a) {
+    const loaded = loadStory(a._[1])
+    const gate = lintStory(loaded)
+    console.log(formatLint(gate, `Gate A: ${loaded.spec.meta.slug}`))
+    if (gate.errors.length) { console.error('Gate A failed: fix story.yaml before building.'); return 1 }
+    const formats = String(a.formats ?? 'deck,onepager,email,video').split(',').map((s) => s.trim()).filter(Boolean)
+    for (const f of formats) if (!FORMATS[f]) { console.error(`unknown format '${f}' (use ${Object.keys(FORMATS).join(', ')})`); return 2 }
+    const tiers = a.tier === 'both' || !a.tier ? TIERS : [a.tier]
+    const version = a.version ?? nextVersion(loaded.file)
+    let failed = 0
+    for (const tier of tiers) {
+      const view = gate.views[tier]
+      const outDir = a.out ? resolve(a.out, tier, version) : outputDir(loaded.file, tier, version)
+      mkdirSync(outDir, { recursive: true })
+      const manifestFile = join(outDir, 'manifest.json')
+      if (existsSync(manifestFile) && !a.force) { console.error(`${outDir} already holds a build; pass --version vN or --force`); return 1 }
+      const manifest = { story: loaded.file, slug: view.slug, tier, version, builtAt: new Date().toISOString(), marker: view.marker, outDir, formats: {} }
+      for (const f of formats) {
+        const mod = await import(FORMATS[f].module)
+        const name = deliverableName(view.title, FORMATS[f].kind, tier, version)
+        const wd = workDir(view.slug, tier, f)
+        console.log(`\n[${tier}] ${f}: ${name}`)
+        try {
+          const r = await mod.build({ view, outDir, workDir: wd, name, options: { version, audience: a.audience } })
+          if (tier === 'external') {
+            for (const file of r.files.filter((x) => /\.pptx$/i.test(x.path))) {
+              const s = spawnSync('python', [join(ROOT, 'src', 'vetting', 'scrub_pptx.py'), file.path, '--title', view.title], { encoding: 'utf8' })
+              if (s.status !== 0) throw new Error(`metadata scrub failed for ${file.path}: ${s.stderr}`)
+              r.notes = [...(r.notes ?? []), `${basename(file.path)}: ${s.stdout.trim()} (re-apply a sensitivity label after delivery)`]
+            }
+          }
+          manifest.formats[f] = { files: r.files.map((x) => ({ ...x, path: basename(x.path) })), notes: r.notes, texts: r.texts }
+          for (const file of r.files) console.log(`  ${file.label}: ${file.path}`)
+          for (const n of r.notes ?? []) console.log(`  note: ${n}`)
+        } catch (e) {
+          failed++
+          manifest.formats[f] = { error: e.message }
+          console.error(`  FAILED: ${e.stack ?? e.message}`)
+        }
+      }
+      writeFileSync(manifestFile, JSON.stringify(manifest, null, 2))
+      const vet = vetBuild(loaded, view, manifest)
+      writeFileSync(join(outDir, 'vetting-report.txt'), formatVet(vet))
+      console.log(`\n${formatVet(vet)}`)
+      if (vet.errors.length) failed++
+    }
+    return failed ? 1 : 0
+  },
   async lint(a) {
     const loaded = loadStory(a._[1])
     const r = lintStory(loaded)

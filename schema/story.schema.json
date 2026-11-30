@@ -15,7 +15,7 @@
       "properties": {
         "slug": { "type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$" },
         "title": { "type": "string", "minLength": 8, "maxLength": 90, "description": "Hero title for the one-pager, video title card and email subject. Up to two lines; Gate A checks the rendered length (70)." },
-        "headline": { "type": "string", "minLength": 8, "maxLength": 80, "description": "Assertion headline (states the result, not the topic). Used as the case slide title. Gate A checks the rendered length (55)." },
+        "headline": { "type": "string", "minLength": 8, "maxLength": 120, "description": "Assertion headline (states the result, not the topic). Used as the case slide title. Gate A checks the rendered length (55)." },
         "summary": { "type": "string", "minLength": 20, "maxLength": 180, "description": "One sentence: '<team> used Continuous Improvement to <outcome>.' Gate A checks the rendered length (160)." },
         "label": { "type": "string", "default": "Continuous Improvement Success Story" },
         "team": { "type": "string", "description": "The Customer Zero team, as named internally. Genericize it through `entities` for external use." },

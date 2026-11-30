@@ -1,0 +1,91 @@
+// Gate B (every build) and Gate C (external) checks on what the renderers actually produced.
+import { spawnSync } from 'node:child_process'
+import { existsSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { PROCESS_MAP_AGENT, PROCESS_MAP_PYTHON } from '../lib/paths.mjs'
+import { entityHits, entityRules, forbiddenChars, numberTokens } from '../lib/text.mjs'
+
+// Bare list ordinals ("1.") are layout, not claims.
+const ORDINAL = /^\s*\d{1,2}[.)]\s*$/
+
+/** Numbers in a text that do not trace to the tier's allowed set. */
+export function untracedNumbers(text, allowed) {
+  if (ORDINAL.test(text)) return []
+  return numberTokens(text).filter((t) => !allowed.has(t.norm)).map((t) => t.raw)
+}
+
+/** Names that must not appear in this tier's outputs (external only; contacts cleared for external are allowed). */
+function leakRules(spec, tier) {
+  if (tier !== 'external') return []
+  const cleared = new Set((spec.contacts ?? []).filter((c) => (c.tiers ?? []).includes('external')).map((c) => c.name.toLowerCase()))
+  return entityRules(spec.entities).filter((r) => !cleared.has(r.match.toLowerCase()))
+}
+
+/** Run the process-map privacy-lint on a deck with a names file of the spec's people (codenames are checked exactly
+ * by the entity check; splitting them into "name parts" would flag every ordinary word they contain). */
+export function privacyLintDeck(pptx, spec) {
+  if (!existsSync(PROCESS_MAP_PYTHON) || !existsSync(join(PROCESS_MAP_AGENT, 'cli.py'))) return { skipped: 'process-map privacy-lint not installed' }
+  const names = [...new Set((spec.entities ?? []).filter((e) => ['person', 'customer'].includes(e.kind) && e.external !== e.match)
+    .flatMap((e) => [e.match, ...(e.aliases ?? [])]))]
+  const cleared = new Set((spec.contacts ?? []).filter((c) => (c.tiers ?? []).includes('external')).map((c) => c.name.toLowerCase()))
+  const namesFile = join(mkdtempSync(join(tmpdir(), 'cz-names-')), 'names.txt')
+  writeFileSync(namesFile, names.filter((n) => !cleared.has(n.toLowerCase())).join('\n') + '\n', 'utf8')
+  const r = spawnSync(PROCESS_MAP_PYTHON, ['cli.py', 'privacy-lint', pptx, '--audience', 'senior', '--names-file', namesFile, '--json'], { cwd: PROCESS_MAP_AGENT, encoding: 'utf8', timeout: 180000 })
+  try {
+    return JSON.parse(r.stdout)
+  } catch {
+    return { error: (r.stderr || r.stdout || '').slice(-400) }
+  }
+}
+
+function summarizePrivacy(report) {
+  if (report.skipped || report.error) return { findings: [], note: report.skipped ?? `privacy-lint failed: ${report.error}` }
+  const list = report.findings ?? report.issues ?? report.results ?? []
+  return { findings: list.map((f) => `${f.code ?? f.reason ?? 'FINDING'} at ${f.location ?? f.place ?? f.where ?? '?'}${f.count ? ` (x${f.count})` : ''}`), note: report.verdict ?? report.status ?? null }
+}
+
+/**
+ * Check one tier's build. `manifest.formats[f].texts` are the strings each renderer reported it rendered.
+ * Errors block delivery; warnings need a human look.
+ */
+export function vetBuild(loaded, view, manifest, { privacy = true } = {}) {
+  const errors = []
+  const warnings = []
+  const info = []
+  const rules = leakRules(loaded.spec, view.tier)
+  for (const [format, r] of Object.entries(manifest.formats)) {
+    if (r.error) { errors.push({ where: format, message: `render failed: ${r.error}` }); continue }
+    const texts = r.texts ?? []
+    if (!texts.length) warnings.push({ where: format, message: 'renderer reported no texts, so nothing could be vetted' })
+    for (const { where, text } of texts) {
+      for (const f of forbiddenChars(text)) errors.push({ where: `${format}:${where}`, message: `${f.name} in "...${f.context}..."` })
+      const bad = untracedNumbers(text, view.allowedNumbers)
+      if (bad.length) errors.push({ where: `${format}:${where}`, message: `untraced number(s) ${bad.join(', ')}` })
+      const hits = entityHits(text, rules)
+      if (hits.length) errors.push({ where: `${format}:${where}`, message: `names ${hits.join(', ')} (external outputs must be genericized)` })
+    }
+    if (view.marker && !texts.some((t) => t.text.includes(view.marker))) errors.push({ where: format, message: `draft marker "${view.marker}" is missing` })
+    if (privacy && view.tier === 'external') {
+      for (const file of r.files ?? []) {
+        if (!/\.pptx$/i.test(file.path)) continue
+        const full = join(manifest.outDir ?? '', file.path)
+        if (!existsSync(full)) continue
+        const p = summarizePrivacy(privacyLintDeck(full, loaded.spec))
+        for (const f of p.findings) warnings.push({ where: `${format}:${file.path}`, message: `privacy-lint ${f}` })
+        info.push({ where: `${format}:${file.path}`, message: `privacy-lint: ${p.note ?? `${p.findings.length} finding(s)`}` })
+      }
+    }
+    info.push({ where: format, message: `${texts.length} rendered string(s) checked` })
+  }
+  if (view.tier === 'external' && view.draft) info.push({ where: 'approvals', message: 'external outputs are drafts until the approver signs off (see the sign-off packet)' })
+  return { errors, warnings, info, tier: view.tier }
+}
+
+export function formatVet(v) {
+  const out = [`Gate ${v.tier === 'external' ? 'B+C' : 'B'} (${v.tier}): ${v.errors.length} error(s), ${v.warnings.length} warning(s)`]
+  for (const [label, list] of [['ERROR', v.errors], ['WARN', v.warnings], ['NOTE', v.info]]) for (const x of list) out.push(`  ${label.padEnd(5)} ${x.where}: ${x.message}`)
+  return out.join('\n')
+}
+
+export { dirname }

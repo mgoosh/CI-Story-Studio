@@ -83,13 +83,16 @@ export function lintStory(loaded) {
 
   // Metrics.
   const S = Object.fromEntries(spec.sources.map((s) => [s.id, s]))
+  const unapproved = []
   for (const m of spec.metrics) {
     if (spec.story.results.hero_metrics.includes(m.id) && m.confidence === 'estimate') warnings.push({ path: `metrics.${m.id}`, message: 'hero metric is an estimate: state it as such or verify it' })
-    if (m.external.allowed && !m.external.display) warnings.push({ path: `metrics.${m.id}`, message: 'allowed externally but no rounded external.display: the exact figure will be used' })
-    if (m.external.allowed && !m.external.approved_by) info.push({ path: `metrics.${m.id}`, message: 'external use not yet approved (external outputs stay draft-marked)' })
+    const exact = m.kind !== 'count' || (m.value ?? 0) >= 1000
+    if (m.external.allowed && !m.external.display && exact) warnings.push({ path: `metrics.${m.id}`, message: 'allowed externally but no rounded external.display: the exact figure will be used' })
+    if (m.external.allowed && !m.external.approved_by) unapproved.push(m.id)
     const src = S[m.source.ref]
     if (m.external.allowed && src && (src.encrypted || src.sensitivity === 'highly-confidential')) warnings.push({ path: `metrics.${m.id}`, message: `source '${src.id}' is ${src.encrypted ? 'encrypted' : 'highly confidential'}: confirm the figure may leave Microsoft` })
   }
+  if (unapproved.length) info.push({ path: 'metrics', message: `external use not yet approved for ${unapproved.join(', ')} (external outputs stay draft-marked)` })
   if (views.external.results.hero.length < 2) warnings.push({ path: 'story.results', message: `external tier has ${views.external.results.hero.length} hero metric(s); the CI format expects 2-3` })
   if (views.internal.results.hero.length < 2) warnings.push({ path: 'story.results', message: 'the CI format expects 2-3 hero metrics' })
 

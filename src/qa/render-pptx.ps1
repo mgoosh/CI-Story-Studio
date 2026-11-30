@@ -1,9 +1,12 @@
 param(
   [Parameter(Mandatory = $true)][string[]]$Files,
   [Parameter(Mandatory = $true)][string]$OutDir,
-  [int]$Width = 1600
+  [int]$Width = 1600,
+  [switch]$KillOrphans
 )
 # Renders each deck to PNGs via PowerPoint COM (read-only, from a local temp copy to dodge OneDrive stale caches).
+# PowerPoint is single-instance, so other scripts may share it: PowerPoint is only quit when no other presentation is
+# open, and windowless PowerPoint processes are only killed with -KillOrphans.
 $ErrorActionPreference = 'Stop'
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 $tmp = Join-Path $env:TEMP ("cz-render-" + [guid]::NewGuid().ToString('N').Substring(0, 8))
@@ -28,9 +31,13 @@ try {
     } finally { $pres.Close() }
   }
 } finally {
-  $ppt.Quit()
+  $others = 0
+  try { $others = $ppt.Presentations.Count } catch { }
+  if ($others -eq 0) { try { $ppt.Quit() } catch { } }
   [System.Runtime.InteropServices.Marshal]::ReleaseComObject($ppt) | Out-Null
-  Start-Sleep -Milliseconds 800
-  Get-Process POWERPNT -ErrorAction SilentlyContinue | Where-Object { $before -notcontains $_.Id -and (-not $_.MainWindowTitle -or $_.MainWindowTitle -eq 'PowerPoint') } | ForEach-Object { Stop-Process -Id $_.Id -Force }
+  if ($KillOrphans) {
+    Start-Sleep -Milliseconds 800
+    Get-Process POWERPNT -ErrorAction SilentlyContinue | Where-Object { $before -notcontains $_.Id -and (-not $_.MainWindowTitle -or $_.MainWindowTitle -eq 'PowerPoint') } | ForEach-Object { Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue }
+  }
   Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
 }
