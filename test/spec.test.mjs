@@ -84,11 +84,13 @@ test('entity replacement keeps articles and sentence capitals readable', () => {
     { match: 'Project Lighthouse', aliases: ['Lighthouse'], kind: 'codename', external: 'the onboarding redesign' },
     { match: 'Adele Vance', kind: 'person', external: 'the Partner Operations leader' },
     { match: 'Contoso Partner Operations', kind: 'team', external: 'a partner operations team at Microsoft' },
+    { match: 'E&E MarTech team', kind: 'team', external: "Microsoft's marketing technology team" },
   ])
   assert.equal(applyEntities('Project Lighthouse started in March.', rules), 'The onboarding redesign started in March.')
   assert.equal(applyEntities('We joined the Lighthouse kickoff.', rules), 'We joined the onboarding redesign kickoff.')
   assert.equal(applyEntities("Adele Vance's team agreed.", rules), "The Partner Operations leader's team agreed.")
   assert.equal(applyEntities('Contoso Partner Operations used CI.', rules), 'A partner operations team at Microsoft used CI.')
+  assert.equal(applyEntities('The E&E MarTech team used CI, and the E&E MarTech team grew.', rules), "Microsoft's marketing technology team used CI, and Microsoft's marketing technology team grew.")
 })
 
 test('Gate A blocks untraced numbers, dashes and unmapped people', () => {

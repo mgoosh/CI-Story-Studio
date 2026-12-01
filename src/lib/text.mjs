@@ -74,7 +74,9 @@ export function entityRules(entities = []) {
   }))
 }
 
-const ARTICLE = /^(a|an|the)\s/i
+// A replacement that brings its own determiner or possessive ("the ...", "our ...", "Microsoft's ...") replaces the
+// source article instead of following it.
+const DETERMINER = /^(?:a|an|the|our|its|their|his|her|this|that|these|those|each|every|[\p{L}\p{N}]+['\u2019]s)\s/iu
 
 /** Apply entity rules to one string, keeping articles and sentence-start capitals right. */
 export function applyEntities(text, rules) {
@@ -84,7 +86,7 @@ export function applyEntities(text, rules) {
     if (r.external === r.match) continue
     out = out.replace(r.reCtx, (whole, article, offset, str) => {
       let rep = r.external
-      const keepArticle = article && !ARTICLE.test(rep)
+      const keepArticle = article && !DETERMINER.test(rep)
       const before = str.slice(0, offset)
       const sentenceStart = /(^|[.!?:]\s+|^\s*["\u201C])$/.test(before)
       if (keepArticle) rep = `${article} ${rep}`
