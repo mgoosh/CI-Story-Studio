@@ -214,10 +214,10 @@
           "caption": { "type": "string" },
           "alt": { "type": "string" },
           "tiers": { "type": "array", "minItems": 1, "items": { "enum": ["internal", "external"] } },
-          "consent": { "enum": ["granted", "pending", "declined", "not-needed"] },
+          "consent": { "enum": ["granted", "pending", "declined", "not-needed"], "description": "External use: a person's photo, video-clip or audio needs granted; other media needs granted or not-needed. Declined media appears in no output." },
           "clip": {
             "type": "object", "additionalProperties": false,
-            "properties": { "in": { "type": "string" }, "out": { "type": "string" }, "quote": { "type": "string" } }
+            "properties": { "in": { "type": "string" }, "out": { "type": "string" }, "quote": { "type": "string", "description": "Quote id the clip voices (the clip is then only as cleared as that quote), or the transcript as free text." } }
           },
           "credit": { "type": "string" }
         }

@@ -44,6 +44,25 @@ test('external view drops internal-only lines, cost figures, unconsented quotes 
   assert.equal(ext.media.byId['flow-chart'], undefined)
 })
 
+test('external media needs stated consent, and a clip is only as cleared as the quote it voices', () => {
+  const loaded = mutated((s) => {
+    s.media.push(
+      { id: 'clip-lee', kind: 'video-clip', path: 'media/adele-vance.png', tiers: ['internal', 'external'], consent: 'granted', clip: { quote: 'q-lee' } },
+      { id: 'clip-free', kind: 'video-clip', path: 'media/adele-vance.png', tiers: ['internal', 'external'], consent: 'granted', clip: { quote: 'Adele Vance walked the floor with Lee Gu.' } },
+      { id: 'photo-unstated', kind: 'photo', path: 'media/adele-vance.png', tiers: ['external'], consent: 'not-needed' },
+      { id: 'shot-unstated', kind: 'screenshot', path: 'media/onboarding-flow.png', tiers: ['external'] },
+      { id: 'shot-ok', kind: 'screenshot', path: 'media/onboarding-flow.png', tiers: ['external'], consent: 'not-needed' },
+      { id: 'photo-declined', kind: 'photo', path: 'media/adele-vance.png', tiers: ['internal'], consent: 'declined' },
+    )
+  })
+  const ext = viewFor(loaded, 'external'), int = viewFor(loaded, 'internal')
+  assert.deepEqual(ext.media.list.map((m) => m.id), ['photo-adele', 'clip-free', 'shot-ok'])
+  assert.equal(ext.media.byId['clip-free'].clip.quote, 'The Partner Operations leader walked the floor with an onboarding program manager.')
+  assert.ok(int.media.byId['clip-lee'] && !int.media.byId['photo-declined'])
+  const warned = lintStory(loaded).warnings.filter((w) => w.path.startsWith('media.')).map((w) => w.path)
+  assert.deepEqual(warned.sort(), ['media.clip-lee', 'media.photo-declined', 'media.photo-unstated', 'media.shot-unstated'])
+})
+
 test('entity replacement keeps articles and sentence capitals readable', () => {
   const rules = entityRules([
     { match: 'Project Lighthouse', aliases: ['Lighthouse'], kind: 'codename', external: 'the onboarding redesign' },

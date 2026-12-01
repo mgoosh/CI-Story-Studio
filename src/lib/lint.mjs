@@ -1,6 +1,6 @@
 // Gate A checks: what must be fixed in story.yaml before any format is generated, plus warnings worth a look.
 import { existsSync } from 'node:fs'
-import { PLACEHOLDER_RE, strings, validateSpec, viewFor } from './spec.mjs'
+import { PLACEHOLDER_RE, mediaBlock, strings, validateSpec, viewFor } from './spec.mjs'
 import { entityHits, entityRules, forbiddenChars, numberTokens } from './text.mjs'
 
 // Fields whose strings are shown to an audience (numbers there must trace to a metric or allowed_numbers).
@@ -109,8 +109,13 @@ export function lintStory(loaded) {
     }
   }
 
-  // Media files.
+  // Media files and consent.
   for (const m of views.internal.media.list) if (!existsSync(m.path)) errors.push({ path: `media.${m.id}`, message: `file not found: ${m.path}` })
+  const SQ = Object.fromEntries((spec.quotes ?? []).map((q) => [q.id, q]))
+  for (const m of spec.media ?? []) for (const tier of m.tiers) {
+    const why = mediaBlock(m, tier, SQ)
+    if (why) warnings.push({ path: `media.${m.id}`, message: `left out of ${tier} outputs: ${why}` })
+  }
   if (spec.approvals?.status !== 'approved') info.push({ path: 'approvals', message: `external approver ${spec.approvals?.external_approver?.name ?? 'TBD'}: external outputs are marked "${views.external.marker}"` })
 
   return { errors, warnings, info, views }

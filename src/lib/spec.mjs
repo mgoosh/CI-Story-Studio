@@ -99,6 +99,23 @@ export function fillPlaceholders(text, spec, tier, where = '') {
 
 const resolvePath = (dir, p) => (p ? (isAbsolute(p) ? p : join(dir, p)) : p)
 
+const LIKENESS = ['photo', 'video-clip', 'audio']
+/**
+ * Why a media item stays out of a tier, or null when it may appear. A person's likeness (photo, clip, voice) needs
+ * consent granted for external use, other media a stated consent, and a clip that voices a quote is only as cleared
+ * as that quote. Declined media appears nowhere.
+ */
+export function mediaBlock(m, tier, quotesById) {
+  if (!m.tiers.includes(tier)) return `not tagged for ${tier}`
+  if (m.consent === 'declined') return 'consent declined'
+  if (tier !== 'external') return null
+  if (LIKENESS.includes(m.kind) && m.consent !== 'granted') return `a person's ${m.kind} needs consent: granted for external use`
+  if (!['granted', 'not-needed'].includes(m.consent)) return 'external use needs consent: granted or not-needed'
+  const voiced = quotesById[m.clip?.quote]
+  if (voiced && voiced.consent.external !== 'granted') return `it voices quote '${voiced.id}', which has no external consent`
+  return null
+}
+
 /**
  * The renderer contract: everything a format needs, already resolved for one tier.
  * External views carry no internal-only metrics, cost figures, unconsented quotes or media, and every entity
@@ -152,10 +169,12 @@ export function viewFor(loaded, tier) {
   const opening = pick(spec.story.quotes?.opening, 'opening', null)
   const closing = pick(spec.story.quotes?.closing, 'closing', opening?.id)
 
-  const mediaOk = (m) => m.tiers.includes(tier) && (!ext || !['pending', 'declined'].includes(m.consent))
-  const media = (spec.media ?? []).filter(mediaOk).map((m) => ({
+  const SPEC_Q = byId(spec.quotes ?? [])
+  const media = (spec.media ?? []).filter((m) => !mediaBlock(m, tier, SPEC_Q)).map((m) => ({
     id: m.id, kind: m.kind, path: resolvePath(dir, m.path), caption: T(m.caption ?? '', `media.${m.id}`) || null,
-    alt: T(m.alt ?? m.caption ?? '', `media.${m.id}.alt`) || null, credit: m.credit ?? null, clip: m.clip ?? null,
+    alt: T(m.alt ?? m.caption ?? '', `media.${m.id}.alt`) || null, credit: T(m.credit ?? '', `media.${m.id}.credit`) || null,
+    // A transcript given as free text (not a quote id) is genericized like any other line.
+    clip: m.clip ? { ...m.clip, ...(m.clip.quote && !SPEC_Q[m.clip.quote] ? { quote: T(m.clip.quote, `media.${m.id}.clip`) } : {}) } : null,
   }))
   const MD = byId(media)
 
