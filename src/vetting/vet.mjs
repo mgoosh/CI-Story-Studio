@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process'
 import { existsSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { PROCESS_MAP_AGENT, PROCESS_MAP_PYTHON } from '../lib/paths.mjs'
+import { PROCESS_MAP_AGENT, PROCESS_MAP_PYTHON, ROOT } from '../lib/paths.mjs'
 import { entityHits, entityRules, forbiddenChars, numberTokens } from '../lib/text.mjs'
 
 // Bare list ordinals ("1.") are layout, not claims.
@@ -42,8 +42,19 @@ export function privacyLintDeck(pptx, spec) {
 function summarizePrivacy(report) {
   if (report.skipped || report.error) return { findings: [], note: report.skipped ?? `privacy-lint failed: ${report.error}` }
   const list = report.findings ?? report.issues ?? report.results ?? []
-  return { findings: list.map((f) => `${f.code ?? f.reason ?? 'FINDING'} at ${f.location ?? f.place ?? f.where ?? '?'}${f.count ? ` (x${f.count})` : ''}`), note: report.verdict ?? report.status ?? null }
+  return { findings: list.map((f) => ({ text: `${f.code ?? f.reason ?? 'FINDING'} at ${f.location ?? f.place ?? f.where ?? '?'}${f.count ? ` (x${f.count})` : ''}`, location: String(f.location ?? '') })), note: report.verdict ?? report.status ?? null }
 }
+
+/** Library metadata check for a delivered Office file (see library_meta.py): { benign, reasons } or null if unavailable. */
+function libraryMeta(file) {
+  const r = spawnSync('python', [join(ROOT, 'src', 'vetting', 'library_meta.py'), file], { encoding: 'utf8', timeout: 60000 })
+  try {
+    return JSON.parse(r.stdout)
+  } catch {
+    return null
+  }
+}
+const METADATA_LOCATION = /^custom (property|XML part)\b/
 
 /**
  * Check one tier's build. `manifest.formats[f].texts` are the strings each renderer reported it rendered.
@@ -72,7 +83,14 @@ export function vetBuild(loaded, view, manifest, { privacy = true } = {}) {
         const full = join(manifest.outDir ?? '', file.path)
         if (!existsSync(full)) continue
         const p = summarizePrivacy(privacyLintDeck(full, loaded.spec))
-        for (const f of p.findings) warnings.push({ where: `${format}:${file.path}`, message: `privacy-lint ${f}` })
+        // Findings only in custom properties or customXml are usually the library's own metadata, added after the
+        // scrub when the file synced; they are noted, not warned, when that metadata holds no names or links.
+        const meta = p.findings.some((f) => METADATA_LOCATION.test(f.location)) ? libraryMeta(full) : null
+        for (const f of p.findings) {
+          if (meta?.benign && METADATA_LOCATION.test(f.location)) continue
+          warnings.push({ where: `${format}:${file.path}`, message: `privacy-lint ${f.text}${meta && !meta.benign && METADATA_LOCATION.test(f.location) ? ` (${meta.reasons.join('; ')})` : ''}` })
+        }
+        if (meta?.benign) info.push({ where: `${format}:${file.path}`, message: 'document-library metadata only (SharePoint content type and empty columns, added after the scrub): no names or links' })
         info.push({ where: `${format}:${file.path}`, message: `privacy-lint: ${p.note ?? `${p.findings.length} finding(s)`}` })
       }
     }

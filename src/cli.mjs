@@ -21,6 +21,7 @@ const HELP = `CI Story Studio
   node src/cli.mjs build <story.yaml> [--formats deck,onepager,email,video] [--tier internal|external|both] [--version v2] [--audience ebc|frontier|cvp] [--changed] [--force] [--out <dir>]
                                                         Build deliverables (versioned, never overwritten) and run Gate B/C.
                                                         --changed rebuilds only formats whose story.yaml inputs changed since their last build
+  node src/cli.mjs vet <story.yaml> [--version v1] [--tier both]   Re-run Gate B/C on a delivered version against the current story.yaml
   node src/cli.mjs packet <story.yaml> [--version v1]   External sign-off packet (HTML + PDF) in <story>/approvals
   node src/cli.mjs catalog [--no-candidates]            Story catalog (system of record) plus candidates from the CI Event Repository
   node src/cli.mjs check-brand                          Compare brand tokens with PPTX Builder's design.ts
@@ -134,6 +135,26 @@ const commands = {
       }
       writeFileSync(manifestFile, JSON.stringify(manifest, null, 2))
       const vet = vetBuild(loaded, view, manifest)
+      writeFileSync(join(outDir, 'vetting-report.txt'), formatVet(vet))
+      console.log(`\n${formatVet(vet)}`)
+      if (vet.errors.length) failed++
+    }
+    return failed ? 1 : 0
+  },
+  async vet(a) {
+    const loaded = loadStory(a._[1])
+    const gate = lintStory(loaded)
+    const tiers = a.tier === 'both' || !a.tier ? TIERS : [a.tier]
+    const latest = Math.max(0, ...tiers.flatMap((t) => versionsIn(tierBase(a, loaded.file, t))))
+    const version = a.version ?? (latest ? `v${latest}` : null)
+    if (!version) { console.error('no build to vet yet'); return 1 }
+    let failed = 0
+    for (const tier of tiers) {
+      const outDir = resolve(tierBase(a, loaded.file, tier), version)
+      const manifestFile = join(outDir, 'manifest.json')
+      if (!existsSync(manifestFile)) { console.log(`[${tier}] no build in ${version}`); continue }
+      const manifest = { ...JSON.parse(readFileSync(manifestFile, 'utf8')), outDir }
+      const vet = vetBuild(loaded, gate.views[tier], manifest)
       writeFileSync(join(outDir, 'vetting-report.txt'), formatVet(vet))
       console.log(`\n${formatVet(vet)}`)
       if (vet.errors.length) failed++
