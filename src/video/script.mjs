@@ -255,9 +255,10 @@ function generatedLines(type, view, corpus) {
     case 'challenge':
       return view.challenge.summary.length ? ranked(view.challenge.summary, [REQUIRED, 75, 64, 50, 32, 20]) : view.challenge.points.map((p, i) => L(p, i ? 70 - i * 12 : REQUIRED))
     case 'before':
+      // Each beat's lead line outranks every secondary sentence, so a tight budget never drops a whole CI beat.
       return (view.before?.points ?? []).map((p, i) => {
         const lowered = i === 0 ? lowerFirst(squash(p), corpus) : null
-        return L(lowered ? `Before, ${lowered}` : p, [55, 45, 25, 15][Math.min(i, 3)])
+        return L(lowered ? `Before, ${lowered}` : p, [81, 45, 25, 15][Math.min(i, 3)])
       })
     case 'approach': {
       if (view.approach.summary.length) return ranked(view.approach.summary, [REQUIRED, 80, 62, 48, 30, 18])
@@ -267,7 +268,7 @@ function generatedLines(type, view, corpus) {
       return [L(`The team ${list}`, REQUIRED)]
     }
     case 'unlocks':
-      return (view.unlocks?.items ?? []).flatMap((u, i) => sentences(u.text).map((s, k) => L(s, [74, 56, 34, 15][Math.min(i, 3)] - k * 20, k === 0 ? { cue: `item-${i}` } : {})))
+      return (view.unlocks?.items ?? []).flatMap((u, i) => sentences(u.text).map((s, k) => L(s, [82, 56, 34, 15][Math.min(i, 3)] - k * 20, k === 0 ? { cue: `item-${i}` } : {})))
     case 'results': {
       const hero = view.results.hero.slice(0, 3)
       const lines = []
@@ -289,7 +290,7 @@ function generatedLines(type, view, corpus) {
       return [L(quoteLeadIn(q), 90, { group: 'quote', post: 0.1 }), L(q.text, 90, { group: 'quote', cue: 'quote', post: 0.7 })]
     }
     case 'power': {
-      const items = (view.powerOfCi?.items ?? []).flatMap((p, i) => sentences(p.text).map((s, k) => L(s, [70, 50, 30, 15][Math.min(i, 3)] - k * 18, k === 0 ? { cue: `item-${i}` } : {})))
+      const items = (view.powerOfCi?.items ?? []).flatMap((p, i) => sentences(p.text).map((s, k) => L(s, [83, 50, 30, 15][Math.min(i, 3)] - k * 18, k === 0 ? { cue: `item-${i}` } : {})))
       return view.next ? [...items, L(view.next, 40)] : items
     }
     default: return []

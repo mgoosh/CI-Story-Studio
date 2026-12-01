@@ -10,7 +10,7 @@ description: "Use when preparing CI Story Studio outputs for any audience outsid
 | Tier | Who sees it | Rules |
 |---|---|---|
 | Internal | Microsoft employees (CVP FYI, internal reviews, practitioner-led conversations) | Exact sourced figures, real names, internal-only lines. Label the files General after delivery. |
-| External | Customers (EBC, Frontier Co), shown live or sent afterward | Only metrics with `external.allowed`, in their approved rounded form; no cost figures; people, teams and codenames replaced by role wording; quotes only with external consent; contacts without email; document metadata scrubbed; "DRAFT, pending approval for external use" until `approvals.status: approved`. |
+| External | Customers (EBC, Frontier Co), shown live or sent afterward | Only metrics with `external.allowed`, in their approved rounded form; no cost figures; people, teams and codenames replaced by role wording; quotes only with external consent; a person's photo, clip or audio only with media consent `granted` (other media `granted` or `not-needed`); contacts without email; document metadata scrubbed; "DRAFT, pending approval for external use" until `approvals.status: approved`. |
 
 Shown live is not the same as distributed afterward. Default to no broad customer distribution; a file that is sent
 on has legs and needs the approver's sign-off first.
