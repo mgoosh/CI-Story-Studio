@@ -43,8 +43,14 @@ node src/cli.mjs build "<story.yaml>" --tier both     # all formats, next versio
 node src/cli.mjs packet "<story.yaml>" --version v1   # external sign-off packet (HTML and PDF)
 ```
 
-Other commands: `view` (the resolved tier view a renderer gets), `check-brand` (brand tokens against PPTX Builder).
-`node src/cli.mjs help` lists the options. A fictional test story lives in `fixtures/contoso`.
+Other commands: `view` (the resolved tier view a renderer gets), `catalog` (library index plus a backlog of candidate
+stories from the CI Central event repository), `check-brand` (brand tokens against PPTX Builder).
+`node src/cli.mjs help` lists the options. A fictional test story lives in `fixtures/contoso`;
+`npm run self-validate` builds it in every format and tier and runs the gates. Per-format QA commands, options and
+limits are in `skills/story-formats/SKILL.md`.
+
+The first video build downloads the Kokoro narration and Whisper speech models (about 1.2 GB) into
+`node_modules\@huggingface\transformers\.cache`; later builds run offline. A video takes 5 to 7 minutes per tier.
 
 ## Layout
 
