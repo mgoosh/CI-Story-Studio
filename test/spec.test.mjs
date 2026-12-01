@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import YAML from 'yaml'
 import { lintStory } from '../src/lib/lint.mjs'
-import { loadStory, viewFor } from '../src/lib/spec.mjs'
+import { formatInputs, loadStory, TIERS, viewFor } from '../src/lib/spec.mjs'
 import { applyEntities, entityRules, forbiddenChars, numberTokens } from '../src/lib/text.mjs'
 
 const FIXTURE = new URL('../fixtures/contoso/story.yaml', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')
@@ -61,6 +61,22 @@ test('external media needs stated consent, and a clip is only as cleared as the 
   assert.ok(int.media.byId['clip-lee'] && !int.media.byId['photo-declined'])
   const warned = lintStory(loaded).warnings.filter((w) => w.path.startsWith('media.')).map((w) => w.path)
   assert.deepEqual(warned.sort(), ['media.clip-lee', 'media.photo-declined', 'media.photo-unstated', 'media.shot-unstated'])
+})
+
+test('format fingerprints change only for the formats and tiers a spec edit reaches', () => {
+  const spec = loadStory(FIXTURE).spec
+  const fp = (s) => Object.fromEntries(['deck', 'onepager', 'email', 'video'].flatMap((f) => TIERS.map((t) => [`${f}/${t}`, formatInputs(s, f, t)])))
+  const base = fp(spec)
+  const changed = (mutate) => {
+    const s = structuredClone(spec)
+    mutate(s)
+    const now = fp(s)
+    return Object.keys(now).filter((k) => now[k] !== base[k]).sort()
+  }
+  assert.deepEqual(changed((s) => { s.formats = { ...s.formats, video: { ...s.formats?.video, speed: 1.1 } } }), ['video/external', 'video/internal'])
+  assert.deepEqual(changed((s) => { s.approvals = { ...s.approvals, status: 'approved' } }), ['deck/external', 'email/external', 'onepager/external', 'video/external'])
+  assert.equal(changed((s) => { s.meta.title += ' today' }).length, 8)
+  assert.deepEqual(changed((s) => { s.meta = Object.fromEntries(Object.entries(s.meta).reverse()) }), [])
 })
 
 test('entity replacement keeps articles and sentence capitals readable', () => {

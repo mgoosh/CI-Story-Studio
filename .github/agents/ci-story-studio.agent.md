@@ -52,8 +52,10 @@ figures, role wording instead of names, consented quotes only, scrubbed metadata
    `--audience ebc|frontier|cvp` picks the audience angle). Fix any Gate B error at its source in `story.yaml`, never by
    hand-editing outputs. QA the visuals (render decks with `src\qa\render-pptx.ps1`, look at the PNGs, the video
    contact sheets and the email previews); at most two review rounds, then report what is left.
-3. **Amend**: change `story.yaml`, rebuild only the affected formats with the next version. For a deck the user has
-   edited by hand, use PPTX Builder's `pptx-amend` skill instead of rebuilding.
+3. **Amend**: change `story.yaml`, then `build <story.yaml> --changed --tier both`: it rebuilds into the next version
+   only the formats whose spec inputs changed (unchanged formats stay current in their earlier version, and the email
+   follows a rebuilt one-pager). For a deck the user has edited by hand, use PPTX Builder's `pptx-amend` skill instead
+   of rebuilding.
 4. **External approval**: `packet <story.yaml> --version vN`, send it to the approver, record the decision in
    `story.yaml` (see story-vetting), rebuild the external tier.
 

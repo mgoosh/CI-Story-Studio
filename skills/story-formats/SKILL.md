@@ -18,6 +18,9 @@ node src/cli.mjs build <story.yaml> --formats deck,onepager,email,video --tier b
 - A version can take formats one at a time (`--formats video --version v1`). `--force` rebuilds a format that is
   already in that version. Without `--version`, the build makes the next version.
 - `--out <dir>` writes to a scratch folder instead of the library; use it for trial builds.
+- `--changed` (for amends) rebuilds only the formats whose `story.yaml` inputs changed since their last build: the
+  story sections every format reads, the format's own `formats.<key>` block, and `approvals` for external builds.
+  Each build records that fingerprint in `manifest.json`; builds without one count as changed.
 - `--audience` picks the angle wherever a format has an audience slot (default: EBC external, CVP internal).
 - Each tier folder gets `manifest.json` (files, notes and every visible text) and `vetting-report.txt`.
 - Scratch for the main CLI goes to `work\<slug>\<tier>\<format>\`.

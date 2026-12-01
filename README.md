@@ -40,6 +40,7 @@ node src/cli.mjs extract "<sources>" --slug my-story  # decks, docs, transcripts
 node src/cli.mjs lint "<story.yaml>"                  # Gate A: schema, sources, numbers, names, voice
 node src/cli.mjs interview "<story.yaml>"             # 15-minute practitioner interview guide for the gaps
 node src/cli.mjs build "<story.yaml>" --tier both     # all formats, next version, Gate B/C report beside the outputs
+node src/cli.mjs build "<story.yaml>" --changed --tier both   # after an edit: only the formats it affects, next version
 node src/cli.mjs packet "<story.yaml>" --version v1   # external sign-off packet (HTML and PDF)
 ```
 

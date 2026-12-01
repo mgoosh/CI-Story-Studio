@@ -6,9 +6,9 @@ import { basename, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import YAML from 'yaml'
 import { formatLint, lintStory } from './lib/lint.mjs'
-import { loadStory, TIERS, viewFor } from './lib/spec.mjs'
+import { formatInputs, loadStory, TIERS, viewFor } from './lib/spec.mjs'
 import { tokens } from './lib/brand.mjs'
-import { deliverableName, outputDir, PPT_BUILDER, ROOT, STORIES, storyDirOf, workDir } from './lib/paths.mjs'
+import { deliverableName, PPT_BUILDER, ROOT, STORIES, storyDirOf, workDir } from './lib/paths.mjs'
 import { formatVet, vetBuild } from './vetting/vet.mjs'
 
 const HELP = `CI Story Studio
@@ -18,8 +18,9 @@ const HELP = `CI Story Studio
   node src/cli.mjs lint <story.yaml>                    Gate A checks (schema, sources, numbers, names, voice)
   node src/cli.mjs interview <story.yaml>               15-minute interview guide for the gaps Gate A found
   node src/cli.mjs view <story.yaml> --tier external    Print the resolved view a renderer receives
-  node src/cli.mjs build <story.yaml> [--formats deck,onepager,email,video] [--tier internal|external|both] [--version v2] [--audience ebc|frontier|cvp]
-                                                        Build deliverables (versioned, never overwritten) and run Gate B/C
+  node src/cli.mjs build <story.yaml> [--formats deck,onepager,email,video] [--tier internal|external|both] [--version v2] [--audience ebc|frontier|cvp] [--changed] [--force] [--out <dir>]
+                                                        Build deliverables (versioned, never overwritten) and run Gate B/C.
+                                                        --changed rebuilds only formats whose story.yaml inputs changed since their last build
   node src/cli.mjs packet <story.yaml> [--version v1]   External sign-off packet (HTML + PDF) in <story>/approvals
   node src/cli.mjs catalog [--no-candidates]            Story catalog (system of record) plus candidates from the CI Event Repository
   node src/cli.mjs check-brand                          Compare brand tokens with PPTX Builder's design.ts
@@ -44,16 +45,43 @@ const FORMATS = {
   video: { module: './video/index.mjs', kind: 'Video' },
 }
 
+/** Output root for a tier: the story library, or --out when given. */
+const tierBase = (a, storyFile, tier) => (a.out ? resolve(a.out, tier) : join(storyDirOf(storyFile), 'outputs', tier))
+const versionsIn = (dir) => (existsSync(dir) ? readdirSync(dir).map((d) => d.match(/^v(\d+)$/)).filter(Boolean).map((m) => Number(m[1])) : [])
+
 /** Next free version folder (v1, v2, ...) across both tiers, so internal and external builds of one run share a version. */
-function nextVersion(storyFile) {
-  const base = join(storyDirOf(storyFile), 'outputs')
-  let n = 1
-  for (const tier of TIERS) {
-    const dir = join(base, tier)
-    if (!existsSync(dir)) continue
-    for (const d of readdirSync(dir)) { const m = d.match(/^v(\d+)$/); if (m) n = Math.max(n, Number(m[1]) + 1) }
+function nextVersion(a, storyFile) {
+  return `v${Math.max(0, ...TIERS.flatMap((t) => versionsIn(tierBase(a, storyFile, t)))) + 1}`
+}
+
+/** Newest earlier build of a format in a tier, as { version, inputs }, or null. */
+function lastBuilt(a, storyFile, tier, format) {
+  const base = tierBase(a, storyFile, tier)
+  for (const n of versionsIn(base).sort((x, y) => y - x)) {
+    const file = join(base, `v${n}`, 'manifest.json')
+    const entry = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')).formats?.[format] : null
+    if (entry && !entry.error) return { version: `v${n}`, inputs: entry.inputs ?? null }
   }
-  return `v${n}`
+  return null
+}
+
+/** --changed: per tier, the requested formats whose spec inputs differ from their newest earlier build. */
+function changedFormats(a, loaded, tiers, formats) {
+  const plan = {}
+  for (const tier of tiers) {
+    const stale = formats.filter((f) => {
+      const prev = lastBuilt(a, loaded.file, tier, f)
+      const why = !prev ? 'not built yet' : !prev.inputs ? `${prev.version} has no input fingerprint` : prev.inputs !== formatInputs(loaded.spec, f, tier) ? `story.yaml changed since ${prev.version}` : null
+      console.log(`[${tier}] ${f}: ${why ? `rebuild (${why})` : `unchanged, current build is ${prev.version}`}`)
+      return Boolean(why)
+    })
+    if (stale.includes('onepager') && formats.includes('email') && !stale.includes('email')) {
+      stale.push('email')
+      console.log(`[${tier}] email: rebuild (attaches the new one-pager)`)
+    }
+    plan[tier] = formats.filter((f) => stale.includes(f))
+  }
+  return plan
 }
 
 const commands = {
@@ -65,19 +93,23 @@ const commands = {
     const formats = String(a.formats ?? 'deck,onepager,email,video').split(',').map((s) => s.trim()).filter(Boolean)
     for (const f of formats) if (!FORMATS[f]) { console.error(`unknown format '${f}' (use ${Object.keys(FORMATS).join(', ')})`); return 2 }
     const tiers = a.tier === 'both' || !a.tier ? TIERS : [a.tier]
-    const version = a.version ?? nextVersion(loaded.file)
+    const version = a.version ?? nextVersion(a, loaded.file)
+    const plan = a.changed ? changedFormats(a, loaded, tiers, formats) : Object.fromEntries(tiers.map((t) => [t, formats]))
+    if (tiers.every((t) => !plan[t].length)) { console.log('Nothing changed since the last build: no rebuild needed.'); return 0 }
     let failed = 0
     for (const tier of tiers) {
+      const tierFormats = plan[tier]
+      if (!tierFormats.length) continue
       const view = gate.views[tier]
-      const outDir = a.out ? resolve(a.out, tier, version) : outputDir(loaded.file, tier, version)
+      const outDir = resolve(tierBase(a, loaded.file, tier), version)
       mkdirSync(outDir, { recursive: true })
       const manifestFile = join(outDir, 'manifest.json')
       const previous = existsSync(manifestFile) ? JSON.parse(readFileSync(manifestFile, 'utf8')) : null
-      const clash = previous ? formats.filter((f) => previous.formats?.[f]) : []
+      const clash = previous ? tierFormats.filter((f) => previous.formats?.[f]) : []
       if (clash.length && !a.force) { console.error(`${outDir} already has ${clash.join(', ')}; pass --version vN for a new version or --force to rebuild`); return 1 }
       // Formats can be added to a version one at a time (the video takes longest); the manifest keeps them all.
       const manifest = { story: loaded.file, slug: view.slug, tier, version, builtAt: new Date().toISOString(), marker: view.marker, outDir, formats: { ...(previous?.formats ?? {}) } }
-      for (const f of formats) {
+      for (const f of tierFormats) {
         const mod = await import(FORMATS[f].module)
         const name = deliverableName(view.title, FORMATS[f].kind, tier, version)
         const wd = workDir(view.slug, tier, f)
@@ -91,7 +123,7 @@ const commands = {
               r.notes = [...(r.notes ?? []), `${basename(file.path)}: ${s.stdout.trim()} (re-apply a sensitivity label after delivery)`]
             }
           }
-          manifest.formats[f] = { files: r.files.map((x) => ({ ...x, path: basename(x.path) })), notes: r.notes, texts: r.texts }
+          manifest.formats[f] = { files: r.files.map((x) => ({ ...x, path: basename(x.path) })), notes: r.notes, texts: r.texts, inputs: formatInputs(loaded.spec, f, tier) }
           for (const file of r.files) console.log(`  ${file.label}: ${file.path}`)
           for (const n of r.notes ?? []) console.log(`  note: ${n}`)
         } catch (e) {

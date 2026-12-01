@@ -2,6 +2,7 @@
 //
 // Narrative text may reference metrics as {{metric-id}}. The placeholder renders the tier's display form ("87%"
 // internally, ">80%" externally), so numbers are typed once and always trace to a sourced metric.
+import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import YAML from 'yaml'
@@ -18,6 +19,19 @@ const schemaCheck = ajv.compile(schema)
 
 export const PLACEHOLDER_RE = /\{\{\s*([a-z0-9]+(?:-[a-z0-9]+)*)\s*\}\}/g
 export const TIERS = ['internal', 'external']
+
+const SPEC_KEY = { deck: 'deck', onepager: 'one_pager', email: 'email', video: 'video' }
+const stable = (v) => (Array.isArray(v) ? v.map(stable) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, stable(v[k])])) : v)
+/**
+ * Fingerprint of the spec sections a format reads for a tier: everything outside `formats` and `approvals`, the
+ * format's own `formats.<key>` block, and `approvals` for external builds (the draft marker). Builds record it so an
+ * amend can rebuild only the formats whose inputs changed.
+ */
+export function formatInputs(spec, format, tier) {
+  const { formats = {}, approvals = null, ...core } = spec
+  const parts = [core, formats[SPEC_KEY[format] ?? format] ?? null, tier === 'external' ? approvals : null]
+  return createHash('sha256').update(JSON.stringify(stable(parts))).digest('hex').slice(0, 16)
+}
 
 /** Parse story.yaml. Returns { spec, file, dir }. */
 export function loadStory(file) {
