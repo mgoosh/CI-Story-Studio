@@ -22,6 +22,8 @@ framework) and from PPTX Builder's design system. Machine-readable values live i
 8. **What it means for you**: the angle for the audience (EBC Chief AI Officer, Frontier Co customer, or Microsoft CVP)
    and one question to open the conversation.
 9. **Quotes**: an opening and a closing voice, attributed by name internally and by role externally.
+10. **The CI lesson**: one sentence another team could apply ("Fix the process, not just the product. Observe real
+    user journeys, right-size governance, then pilot, measure and scale."). It closes every format.
 
 ## CI vocabulary and pillars
 
@@ -60,6 +62,10 @@ framework) and from PPTX Builder's design system. Machine-readable values live i
 
 - Action titles state the finding, under about 55 characters at title size; push detail into the subtitle.
 - Active voice; no throat-clearing ("The plan calls for...", "This is the checkpoint where...").
+- Plain, calm language: short sentences, no overstated words ("nightmare", "broken", "revolutionary") and no
+  "this, not that" constructions unless they carry the point. Say what a problem cost in time or rework.
+- Process, not people: describe the state of the work, never blame a person or team.
+- On screen, one idea at a time: about 5-12 words per card in video; the full sentence belongs in the narration.
 - Never use em dashes, en dashes or arrow characters; use commas, colons or parentheses. Write ranges as 20-30.
 - Metric forms: 60%, >60%, 70%+, ~3 days, 5x, 6 weeks, 1.1 GW, 25K+. Spell out small counts in prose ("four teams").
 - Every number traces to a source. Cost figures never go external; external numbers use approved rounded forms.

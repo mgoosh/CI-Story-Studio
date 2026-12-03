@@ -22,7 +22,8 @@ node src/cli.mjs build <story.yaml> --formats deck,onepager,email,video --tier b
   story sections every format reads, the format's own `formats.<key>` block, and `approvals` for external builds.
   Each build records that fingerprint in `manifest.json`; builds without one count as changed.
 - `--audience` picks the angle wherever a format has an audience slot (default: EBC external, CVP internal).
-- Each tier folder gets `manifest.json` (files, notes and every visible text) and `vetting-report.txt`.
+- Each tier folder gets `manifest.json` (files, notes and every visible text) and `vetting-report.txt`. Any other file
+  in a version folder (a hand-made copy, an export) is vetted as "not built here"; see the story-vetting skill.
 - Scratch for the main CLI goes to `work\<slug>\<tier>\<format>\`.
 
 Typical times on this machine: deck about a minute per tier, one-pager under a minute per tier, email seconds, video
@@ -41,6 +42,9 @@ only check what is listed. Never put a number in renderer boilerplate; it fails 
 - Makes `<Title> - Case slide (<tier>) vN.pptx`, the one-slide EBC case slide from PPTX Builder template
   `ebc-case-slide`, and `<Title> - Story deck (<tier>) vN.pptx`: 8 slides (cover, challenge, before, how CI
   transformed, key unlocks, results, power of CI, close) with talk-track speaker notes.
+- The CI lesson (`story.lesson`) runs under the case slide title (a build override, `ci-lesson`, so the shared
+  template stays unchanged) and as a band on the close slide; the closing quote and discussion prompt shrink to make
+  room. Both slides' speaker notes carry it.
 - Builds through PPTX Builder (`C:\tools\pptx-builder-agent`) in `projects\cz-<slug>-<tier>-<version>`. PPTX Builder
   drops notes on merge, so `add_notes.py` adds them afterward.
 - Options: `formats.deck.case_slide` and `story_deck` (both default true); `challenge_visual` (media id for the case
@@ -55,7 +59,7 @@ only check what is listed. Never put a number in renderer boilerplate; it fails 
 - Makes `<Title> - One-pager (<tier>) vN.pdf` and an editable `.pptx` with two 8.5x11 portrait slides.
   - Front: banner, title, summary, 2-3 hero metrics, challenge and approach columns, opening quote.
   - Back: headline card with "before" and "accomplished" lists, key unlocks, and the power of CI band with the
-    closing quote.
+    closing quote and the CI lesson (side by side; the lesson takes the full width when there is no closing quote).
 - Designed in HTML (`template\`), fitted in Chrome by `autofit.js` (each region steps its text down until it fits),
   printed to PDF, then measured and rebuilt as native PowerPoint text boxes, shapes and pictures (`html2pptx.mjs`).
 - When a tier has no cleared opening quote, the quote slot shows the audience angle and ask ("What it means for you").
@@ -71,7 +75,7 @@ only check what is listed. Never put a number in renderer boilerplate; it fails 
 
 - Makes `<Title> - Email (<tier>) vN - <variant>.eml`, which Outlook opens as an unsent draft with inline images, and
   a `.html` preview. Variants: `cvp-fyi` (internal) and `ebc-followup` (external); override with
-  `formats.email.variants`.
+  `formats.email.variants`. The CI lesson comes after the audience angle, before what's next.
 - Attaches the one-pager PDF from the same version folder when one is there. After adding a one-pager to a version,
   rebuild the email with `--force`.
 - Links: `formats.email.video_url`, `one_pager_url` and `deck_url`. Upload the MP4 to Stream or SharePoint, add its

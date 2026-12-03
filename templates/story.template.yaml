@@ -56,9 +56,12 @@ story:
       - "TODO: something already delivered"
     change_points:
       - "TODO: what changed, for the case slide results band"
+  # Any point, unlock or power item over 14 words can add screen: "<short form for video cards>".
   power_of_ci:
     items:
       - { lead: "TODO: lesson.", text: "TODO: why it worked", pillar: visible }
+  # One sentence another team could apply; closes the case slide, deck, one-pager, video and email.
+  lesson: "TODO: the CI lesson, e.g. Fix the process, not just the product."
   quotes: {}
 
 metrics:
@@ -80,6 +83,11 @@ sources:
   - { id: src-main, kind: deck, title: "TODO: source title", path: "TODO: path or URL", sensitivity: unknown }
 
 formats:
+  # hook: an opening question or surprising fact, spoken in the first seconds (generated when omitted).
+  # artifacts: real slides or screenshots shown in a scene, e.g. [{ media: slide-journey, scene: before }], where the
+  #   media item is { id: slide-journey, kind: slide, path: "<deck>.pptx", slide: 8, caption: "...", tiers: [internal] }.
+  # presenter: { media: <video-clip id>, name: "<person, in entities>", role: "<role shown externally>" } for a
+  #   human-led video; write the take with: node src/cli.mjs camera-script "<this file>"
   video: { voice: af_heart }
   deck: { case_slide: true, story_deck: true }
   email: { variants: [cvp-fyi, ebc-followup] }

@@ -24,9 +24,16 @@ on has legs and needs the approver's sign-off first.
   - a name from `entities` in an external output;
   - a missing draft marker on an external draft;
   - a renderer that reported no strings (nothing could be checked).
+- **Files the build did not make** are checked too: hand-made or copied-in files in a version folder, and stray files
+  directly in `outputs\<tier>\`. Their text (pptx shapes, notes and alt text; docx; xlsx; pdf; html; eml; txt) gets the
+  same checks. In the external tier a problem, or a file that cannot be read (a label-encrypted copy), is an error;
+  internally it is a warning. Images and video are listed for a person to review. Move reference copies to
+  `Case Studies\00 - Reference`, not into `outputs`.
+- `node src/cli.mjs vet <story.yaml> [--version vN]` re-runs Gate B/C on a delivered version against the current
+  story.yaml, for example after someone adds a file or consent changes.
 - **Gate C** (external): `node src/cli.mjs packet <story.yaml> --version vN` writes `approvals\signoff-packet-vN.pdf`
   listing every claim with its internal figure and source, what is withheld and why, quotes and consent, the name
-  replacements, media consent and the build's Gate B report. Send it to the approver.
+  replacements, media consent, files not built from the story, and the build's Gate B report. Send it to the approver.
 
 ## Recording approval
 

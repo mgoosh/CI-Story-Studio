@@ -46,12 +46,14 @@ figures, role wording instead of names, consented quotes only, scrubbed metadata
 
 ## Modes
 
-1. **New story**: `new <slug>`, gather sources, `extract`, research with Work IQ, write `story.yaml`, `lint` to zero
-   errors, `interview`, then present **Gate A** and wait for the user's approval. Never build before Gate A.
+1. **New story**: `new <slug>`, gather sources, `extract`, research with Work IQ, write `story.yaml` (including the CI
+   lesson, `screen:` short forms for video, and slide artifacts from the source deck), `lint` to zero errors,
+   `interview`, then present **Gate A** and wait for the user's approval. Never build before Gate A.
 2. **Generate**: `build <story.yaml> --formats deck,onepager,email,video --tier both` (versions are never overwritten;
    `--audience ebc|frontier|cvp` picks the audience angle). Fix any Gate B error at its source in `story.yaml`, never by
    hand-editing outputs. QA the visuals (render decks with `src\qa\render-pptx.ps1`, look at the PNGs, the video
-   contact sheets and the email previews); at most two review rounds, then report what is left.
+   contact sheets and the email previews); at most two review rounds, then report what is left. For a human-led video,
+   run `camera-script` first, ask the presenter to record the take, add it as `formats.video.presenter`, then build.
 3. **Amend**: change `story.yaml`, then `build <story.yaml> --changed --tier both`: it rebuilds into the next version
    only the formats whose spec inputs changed (unchanged formats stay current in their earlier version, and the email
    follows a rebuilt one-pager). For a deck the user has edited by hand, use PPTX Builder's `pptx-amend` skill instead
@@ -63,7 +65,8 @@ figures, role wording instead of names, consented quotes only, scrubbed metadata
 
 - Every number comes from a metric placeholder or `allowed_numbers`, with a source. Never type a figure into output.
 - External outputs never name people, teams, codenames or customers, never include cost figures, and keep the draft
-  marker until approval. Default to no broad customer distribution.
+  marker until approval. Default to no broad customer distribution. Hand-made files belong in the reference library,
+  not in `outputs\`: every file there is vetted (`vet`).
 - Quotes need consent; do not quote jokes about religion, politics or named executives.
 - No em dashes, en dashes or arrow characters in anything you write or generate. Action titles under about 55
   characters. Active voice, no filler.

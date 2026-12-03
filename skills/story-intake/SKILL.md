@@ -41,6 +41,14 @@ Scratch text goes to `C:\tools\ci-story-studio\work\<slug>\`, never OneDrive.
 - Quotes: verbatim from the source, punctuation tidied (no em dashes). Record `consent` (internal and external) and set
   `edited: true` if wording was tightened. Never quote jokes about religion, politics or named executives' mistakes.
 - Hero metrics: two or three results metrics, `verified` where possible. Headline under 55 characters once rendered.
+- The CI lesson (`story.lesson`): one sentence another team could apply, under 160 characters, no numbers needed.
+  It closes every format.
+- Video wording: any challenge point, before point, unlock or power item over 14 words gets a `screen:` short form
+  (bullets become `{ text: ..., screen: ... }`). The video shows the short form; the narration keeps the full text.
+  Add `formats.video.hook` when the story has a sharp opening question or number (placeholders keep it tier-safe).
+- Real artifacts: slides from the source deck (`kind: slide` with the deck `path` and `slide` number), process maps or
+  screenshots, placed with `formats.video.artifacts`. Tag them `tiers: [internal]` unless the image itself is cleared
+  for external use; Gate A cannot read text inside images.
 
 ## 4. Gate A
 
