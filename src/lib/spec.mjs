@@ -84,6 +84,16 @@ export function validateSpec(spec) {
   need(MD, spec.formats?.deck?.challenge_visual, 'formats.deck.challenge_visual', 'media')
   ;(spec.formats?.video?.clips ?? []).forEach((id, i) => need(MD, id, `formats.video.clips[${i}]`, 'media'))
   ;(spec.formats?.video?.script ?? []).forEach((s, i) => need(MD, s.media, `formats.video.script[${i}].media`, 'media'))
+  const presenter = spec.formats?.video?.presenter
+  if (presenter) {
+    need(MD, presenter.media, 'formats.video.presenter.media', 'media')
+    const pm = MD[presenter.media]
+    if (pm && !['video-clip', 'audio'].includes(pm.kind)) errors.push({ path: 'formats.video.presenter.media', message: `media '${pm.id}' is a ${pm.kind}; a presenter take is a video-clip or audio` })
+  }
+  ;(spec.media ?? []).forEach((m, i) => {
+    if (m.kind === 'slide' && (!m.slide || !/\.pptx$/i.test(m.path))) errors.push({ path: `media[${i}]`, message: `slide media '${m.id}' needs a .pptx path and a slide number` })
+    if (m.kind !== 'slide' && m.slide) errors.push({ path: `media[${i}]`, message: `'slide' applies only to kind slide (media '${m.id}' is a ${m.kind})` })
+  })
 
   for (const { path, value } of strings(spec)) {
     for (const m of value.matchAll(PLACEHOLDER_RE)) if (!M[m[1]]) errors.push({ path, message: `placeholder {{${m[1]}}} names no metric` })
@@ -114,6 +124,13 @@ export function fillPlaceholders(text, spec, tier, where = '') {
 const resolvePath = (dir, p) => (p ? (isAbsolute(p) ? p : join(dir, p)) : p)
 
 const LIKENESS = ['photo', 'video-clip', 'audio']
+
+/** Entities whose names must not appear in a tier's outputs (external only; contacts cleared for external stay). */
+export function leakEntities(spec, tier) {
+  if (tier !== 'external') return []
+  const cleared = new Set((spec.contacts ?? []).filter((c) => (c.tiers ?? []).includes('external')).map((c) => c.name.toLowerCase()))
+  return (spec.entities ?? []).filter((e) => e.external !== e.match && !cleared.has(e.match.toLowerCase()))
+}
 /**
  * Why a media item stays out of a tier, or null when it may appear. A person's likeness (photo, clip, voice) needs
  * consent granted for external use, other media a stated consent, and a clip that voices a quote is only as cleared
@@ -141,10 +158,16 @@ export function viewFor(loaded, tier) {
   const ext = tier === 'external'
   const rules = ext ? entityRules(spec.entities) : []
   const T = (s, where) => (typeof s === 'string' ? applyEntities(fillPlaceholders(s, spec, tier, where), rules) : s)
+  const inTier = (s) => typeof s === 'string' || (s.tiers ?? TIERS).includes(tier)
   // Paragraph and bullet items may be { text, tiers } to keep a line in some tiers only.
-  const TA = (arr, where) => (arr ?? [])
-    .filter((s) => typeof s === 'string' || s.tiers.includes(tier))
-    .map((s, i) => T(typeof s === 'string' ? s : s.text, `${where}[${i}]`))
+  const TA = (arr, where) => (arr ?? []).filter(inTier).map((s, i) => T(typeof s === 'string' ? s : s.text, `${where}[${i}]`))
+  // On-screen forms for video: a bullet's `screen` short form, else its text (kept aligned with TA's filtering).
+  const TS = (arr, where) => (arr ?? []).filter(inTier).map((s, i) => T(typeof s === 'string' ? s : s.screen ?? s.text, `${where}[${i}].screen`))
+  // A tierText value, or a list of them where the first one for the tier wins; null when none applies.
+  const T1 = (v, where) => {
+    const pick = (Array.isArray(v) ? v : v == null ? [] : [v]).find(inTier)
+    return pick == null ? null : T(typeof pick === 'string' ? pick : pick.text, where) || null
+  }
 
   // External metrics expose only the approved display and label: exact values and before/after points stay internal.
   const SRC = byId(spec.sources)
@@ -185,7 +208,7 @@ export function viewFor(loaded, tier) {
 
   const SPEC_Q = byId(spec.quotes ?? [])
   const media = (spec.media ?? []).filter((m) => !mediaBlock(m, tier, SPEC_Q)).map((m) => ({
-    id: m.id, kind: m.kind, path: resolvePath(dir, m.path), caption: T(m.caption ?? '', `media.${m.id}`) || null,
+    id: m.id, kind: m.kind, path: resolvePath(dir, m.path), slide: m.slide ?? null, caption: T(m.caption ?? '', `media.${m.id}`) || null,
     alt: T(m.alt ?? m.caption ?? '', `media.${m.id}.alt`) || null, credit: T(m.credit ?? '', `media.${m.id}.credit`) || null,
     // A transcript given as free text (not a quote id) is genericized like any other line.
     clip: m.clip ? { ...m.clip, ...(m.clip.quote && !SPEC_Q[m.clip.quote] ? { quote: T(m.clip.quote, `media.${m.id}.clip`) } : {}) } : null,
@@ -209,6 +232,9 @@ export function viewFor(loaded, tier) {
     allowedTexts.push(metricDisplay(m, tier), label, m.scope ?? '')
     if (!ext) {
       allowedTexts.push(String(m.value ?? ''), m.as_of ?? '')
+      // The approved external forms round the same sourced figure, so internal outputs may use them too (one camera
+      // take in external-safe wording serves both tiers).
+      allowedTexts.push(m.external.display ?? '', m.external.label ?? '', m.external.fallback ?? '')
       for (const p of [m.baseline, m.after]) if (p) allowedTexts.push(p.display ?? '', String(p.value ?? ''), p.as_of ?? '')
       // Internal speaker notes cite sources; their slide numbers and dates are bookkeeping, not claims.
       allowedTexts.push(SRC[m.source.ref]?.title ?? '', m.source.locator ?? '')
@@ -221,6 +247,8 @@ export function viewFor(loaded, tier) {
   for (const m of spec.metrics) if (ext && metricDisplay(m, tier) == null && m.external.fallback) for (const n of numberSet([m.external.fallback])) allowedNumbers.add(n)
 
   const fmt = spec.formats ?? {}
+  const P = fmt.video?.presenter
+  const presenter = P && MD[P.media] ? { media: MD[P.media], name: ext ? null : P.name ?? null, role: T(P.role ?? '', 'formats.video.presenter.role') || null } : null
   return {
     tier,
     draft: ext && spec.approvals?.status !== 'approved',
@@ -234,23 +262,25 @@ export function viewFor(loaded, tier) {
     summary: T(spec.meta.summary, 'meta.summary'),
     team: T(spec.meta.team, 'meta.team'),
     period: spec.meta.period ?? null,
-    challenge: { ...section(s.challenge, LABELS.challenge), summary: TA(s.challenge.summary, 'story.challenge.summary'), points: TA(s.challenge.points, 'story.challenge.points'), metrics: referenced(s.challenge.summary, s.challenge.points) },
-    before: s.before ? { ...section(s.before, LABELS.before), points: TA(s.before.points, 'story.before.points') } : null,
+    challenge: { ...section(s.challenge, LABELS.challenge), summary: TA(s.challenge.summary, 'story.challenge.summary'), points: TA(s.challenge.points, 'story.challenge.points'), screenPoints: TS(s.challenge.points, 'story.challenge.points'), metrics: referenced(s.challenge.summary, s.challenge.points) },
+    before: s.before ? { ...section(s.before, LABELS.before), points: TA(s.before.points, 'story.before.points'), screenPoints: TS(s.before.points, 'story.before.points') } : null,
     approach: {
       ...section(s.approach, LABELS.approach),
       summary: TA(s.approach.summary, 'story.approach.summary'),
       methods: s.approach.methods.map((m, i) => ({ method: m.method, name: methodInfo(m.method).name, verb: methodInfo(m.method).verb, text: T(m.text, `story.approach.methods[${i}]`) })),
     },
-    unlocks: s.unlocks ? { ...section(s.unlocks, LABELS.unlocks), items: s.unlocks.items.map((u, i) => ({ title: T(u.title, `story.unlocks[${i}]`), text: T(u.text, `story.unlocks[${i}]`), kind: u.kind ?? null })) } : null,
+    unlocks: s.unlocks ? { ...section(s.unlocks, LABELS.unlocks), items: s.unlocks.items.map((u, i) => ({ title: T(u.title, `story.unlocks[${i}]`), text: T(u.text, `story.unlocks[${i}]`), screen: T(u.screen ?? '', `story.unlocks[${i}].screen`) || null, kind: u.kind ?? null })) } : null,
     results: {
       ...section(s.results, LABELS.results),
       summary: TA(s.results.summary, 'story.results.summary'),
       hero: s.results.hero_metrics.map((id) => M[id]).filter(Boolean),
       heroDropped: s.results.hero_metrics.filter((id) => !M[id]),
       accomplished: TA(s.results.accomplished, 'story.results.accomplished'),
+      screenAccomplished: TS(s.results.accomplished, 'story.results.accomplished'),
       changePoints: TA(s.results.change_points, 'story.results.change_points'),
     },
-    powerOfCi: s.power_of_ci ? { heading: T(s.power_of_ci.heading ?? LABELS.powerOfCi, 'power'), items: s.power_of_ci.items.map((p, i) => ({ lead: T(p.lead, `power[${i}]`), text: T(p.text, `power[${i}]`), pillar: pillarInfo(p.pillar) })) } : null,
+    powerOfCi: s.power_of_ci ? { heading: T(s.power_of_ci.heading ?? LABELS.powerOfCi, 'power'), items: s.power_of_ci.items.map((p, i) => ({ lead: T(p.lead, `power[${i}]`), text: T(p.text, `power[${i}]`), screen: T(p.screen ?? '', `power[${i}].screen`) || null, pillar: pillarInfo(p.pillar) })) } : null,
+    lesson: T1(s.lesson, 'story.lesson'),
     next: T(s.next ?? '', 'story.next') || null,
     quotes: { opening, closing, all: quotes },
     audiences,
@@ -259,10 +289,17 @@ export function viewFor(loaded, tier) {
     quotePhoto: MD[fmt.one_pager?.quote_photo] ?? null,
     backQuote: Q[fmt.one_pager?.back_quote] ?? closing,
     challengeVisual: MD[fmt.deck?.challenge_visual] ?? null,
+    // A presenter take: external shows the role only, and a take without external consent leaves the external video
+    // narrated (the media is not in the external view).
+    presenter,
+    // Names that must not appear in this tier's output, for text the spec does not control (a presenter's speech,
+    // clip transcripts): entity matches still meant to be replaced, less contacts cleared for the tier.
+    leakEntities: ext ? leakEntities(spec, tier) : [],
     // External outputs name a cleared contact and role only; the presenter shares contact details directly.
     contacts: (spec.contacts ?? []).filter((c) => (c.tiers ?? ['internal']).includes(tier)).map((c) => ({ name: c.name, role: c.role, email: ext ? null : c.email ?? null })),
     formats: {
-      video: { cut: 'exec-2min', voice: 'af_heart', speed: 1.0, pronunciations: {}, clips: [], ...(fmt.video ?? {}), script: (fmt.video?.script ?? []).map((sc, i) => ({ ...sc, lines: TA(sc.lines, `formats.video.script[${i}]`) })) },
+      // hook and presenter are resolved for the tier here; renderers never read them from the raw spec.
+      video: { cut: 'exec-2min', voice: 'af_heart', speed: 1.0, pronunciations: {}, clips: [], ...(fmt.video ?? {}), script: (fmt.video?.script ?? []).map((sc, i) => ({ ...sc, lines: TA(sc.lines, `formats.video.script[${i}]`) })), hook: T1(fmt.video?.hook, 'formats.video.hook'), presenter },
       deck: { case_slide: true, story_deck: true, ...(fmt.deck ?? {}) },
       onePager: { ...(fmt.one_pager ?? {}), accentHeading: T(fmt.one_pager?.accent_heading ?? '', 'formats.one_pager.accent_heading') || null },
       email: { variants: ['cvp-fyi', 'ebc-followup'], ...(fmt.email ?? {}) },

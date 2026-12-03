@@ -91,6 +91,7 @@
                 "properties": {
                   "title": { "type": "string", "maxLength": 50 },
                   "text": { "type": "string", "maxLength": 240 },
+                  "screen": { "$ref": "#/$defs/screenText" },
                   "kind": { "enum": ["ai", "automation", "policy", "process", "decision", "tooling"] }
                 }
               }
@@ -118,11 +119,16 @@
                 "properties": {
                   "lead": { "type": "string", "maxLength": 70 },
                   "text": { "type": "string", "maxLength": 260 },
+                  "screen": { "$ref": "#/$defs/screenText" },
                   "pillar": { "enum": ["ambition", "visible", "design", "learn"] }
                 }
               }
             }
           }
+        },
+        "lesson": {
+          "allOf": [{ "$ref": "#/$defs/tierText" }, { "if": { "type": "string" }, "then": { "minLength": 20, "maxLength": 200 }, "else": { "properties": { "text": { "minLength": 20, "maxLength": 200 } } } }],
+          "description": "The CI lesson: one sentence the audience can apply elsewhere. Closes the case slide, story deck, one-pager, video and email. Gate A checks the rendered length (160)."
         },
         "next": { "type": "string", "maxLength": 240 },
         "quotes": {
@@ -209,8 +215,9 @@
         "type": "object", "required": ["id", "kind", "path", "tiers"], "additionalProperties": false,
         "properties": {
           "id": { "$ref": "#/$defs/id" },
-          "kind": { "enum": ["image", "screenshot", "photo", "logo", "video-clip", "audio"] },
-          "path": { "type": "string", "description": "Absolute, or relative to the story folder." },
+          "kind": { "enum": ["image", "screenshot", "photo", "logo", "video-clip", "audio", "slide"] },
+          "path": { "type": "string", "description": "Absolute, or relative to the story folder. For kind slide, a .pptx deck." },
+          "slide": { "type": "integer", "minimum": 1, "description": "For kind slide: the slide number in the deck, exported to an image through PowerPoint." },
           "caption": { "type": "string" },
           "alt": { "type": "string" },
           "tiers": { "type": "array", "minItems": 1, "items": { "enum": ["internal", "external"] } },
@@ -275,6 +282,19 @@
             "speed": { "type": "number", "minimum": 0.8, "maximum": 1.2, "default": 1.0 },
             "pronunciations": { "type": "object", "additionalProperties": { "type": "string" } },
             "clips": { "type": "array", "items": { "type": "string" }, "description": "Media ids of real interview or gemba clips to cut in." },
+            "hook": {
+              "oneOf": [{ "$ref": "#/$defs/tierText" }, { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/tierText" } }],
+              "description": "Opening line, spoken in the first seconds: a question or the most surprising fact. The first entry for the tier is used; without one the hook is generated."
+            },
+            "presenter": {
+              "type": "object", "required": ["media"], "additionalProperties": false,
+              "description": "A person who tells the story on camera: the video is cut around their recorded take (see the camera-script command).",
+              "properties": {
+                "media": { "type": "string", "description": "Media id of the recorded take (video-clip) or, for a voice-only take, audio." },
+                "name": { "type": "string", "description": "Shown internally only; must be in entities." },
+                "role": { "type": "string", "maxLength": 80, "description": "Shown in both tiers, e.g. 'Customer Zero program lead'." }
+              }
+            },
             "script": {
               "type": "array",
               "description": "Optional authored narration that overrides the generated script. Scenes in order.",
@@ -354,7 +374,22 @@
       ]
     },
     "paragraphs": { "type": "array", "minItems": 1, "maxItems": 4, "items": { "allOf": [{ "$ref": "#/$defs/tierText" }, { "if": { "type": "string" }, "then": { "minLength": 20, "maxLength": 520 }, "else": { "properties": { "text": { "minLength": 20, "maxLength": 520 } } } }] } },
-    "bullets": { "type": "array", "minItems": 1, "maxItems": 5, "items": { "allOf": [{ "$ref": "#/$defs/tierText" }, { "if": { "type": "string" }, "then": { "minLength": 6, "maxLength": 170 }, "else": { "properties": { "text": { "minLength": 6, "maxLength": 170 } } } }] } },
+    "bullets": { "type": "array", "minItems": 1, "maxItems": 5, "items": { "$ref": "#/$defs/bullet" } },
+    "bullet": {
+      "description": "A string, or an object limiting the text to some tiers and/or giving the video a short on-screen form.",
+      "oneOf": [
+        { "type": "string", "minLength": 6, "maxLength": 170 },
+        {
+          "type": "object", "required": ["text"], "additionalProperties": false,
+          "properties": {
+            "text": { "type": "string", "minLength": 6, "maxLength": 170 },
+            "tiers": { "type": "array", "minItems": 1, "items": { "enum": ["internal", "external"] } },
+            "screen": { "$ref": "#/$defs/screenText" }
+          }
+        }
+      ]
+    },
+    "screenText": { "type": "string", "minLength": 3, "maxLength": 100, "description": "Short on-screen form (14 words or fewer) the video shows instead of the full text; the narration keeps the full text." },
     "point": {
       "type": "object", "additionalProperties": false,
       "properties": { "value": { "type": "number" }, "display": { "type": "string" }, "as_of": { "type": "string" } }

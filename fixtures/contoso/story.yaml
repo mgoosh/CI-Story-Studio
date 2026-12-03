@@ -54,7 +54,7 @@ story:
       - { method: ai-prototyping, text: Prototyped a document check agent in the flow of work }
   unlocks:
     items:
-      - { title: Document check agent, kind: ai, text: An agent validates partner documents at intake and flags gaps before a person ever opens the case. }
+      - { title: Document check agent, kind: ai, text: An agent validates partner documents at intake and flags gaps before a person ever opens the case., screen: An agent flags document gaps before anyone opens the case }
       - { title: "One intake, one owner", kind: process, text: "Partners submit once; a single owner tracks the case from application to go-live." }
   results:
     summary:
@@ -69,9 +69,10 @@ story:
       - Document checks moved to day one with an agent
   power_of_ci:
     items:
-      - { lead: Made the wait visible., text: "Mapping the flow showed that most of the onboarding time was waiting, not work, which pointed the team at handoffs instead of headcount.", pillar: visible }
+      - { lead: Made the wait visible., text: "Mapping the flow showed that most of the onboarding time was waiting, not work, which pointed the team at handoffs instead of headcount.", screen: "Most of the time was waiting, not work", pillar: visible }
       - { lead: Fixed the flow before adding AI., text: "The kaizen removed duplicate checks first, so the agent automated the right work.", pillar: design }
       - { lead: Learned in small cycles., text: The agent started on one partner segment and expanded after each review., pillar: learn }
+  lesson: Map the whole flow with the people who run it, then fix the handoffs before you automate them.
   next: The team is extending the same intake to supplier onboarding next quarter.
   quotes: { opening: q-adele, closing: q-lee }
 

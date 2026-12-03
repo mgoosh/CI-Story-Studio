@@ -9,6 +9,9 @@ $ErrorActionPreference = 'Stop'
 $outDir = Split-Path -Parent ([IO.Path]::GetFullPath($Out))
 $tmp = Join-Path $outDir ("_metrics-" + [guid]::NewGuid().ToString('N').Substring(0, 8))
 New-Item -ItemType Directory -Force -Path $tmp | Out-Null
+# PowerPoint is shared: take turns with CI Story Studio's other COM jobs and only quit when nothing else is open.
+$lock = New-Object System.Threading.Mutex($false, 'Local\CiStoryStudio-PowerPoint')
+try { [void]$lock.WaitOne(900000) } catch [System.Threading.AbandonedMutexException] { }
 $before = @(Get-Process POWERPNT -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
 $ppt = New-Object -ComObject PowerPoint.Application
 try {
@@ -33,9 +36,13 @@ try {
     ConvertTo-Json -InputObject $slides -Depth 6 | Set-Content -LiteralPath $Out -Encoding utf8
   } finally { $pres.Close() }
 } finally {
-  $ppt.Quit()
+  $others = 0
+  try { $others = $ppt.Presentations.Count } catch { }
+  if ($others -eq 0) { try { $ppt.Quit() } catch { } }
   [System.Runtime.InteropServices.Marshal]::ReleaseComObject($ppt) | Out-Null
   Start-Sleep -Milliseconds 800
   Get-Process POWERPNT -ErrorAction SilentlyContinue | Where-Object { $before -notcontains $_.Id -and (-not $_.MainWindowTitle -or $_.MainWindowTitle -eq 'PowerPoint') } | ForEach-Object { Stop-Process -Id $_.Id -Force }
   Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
+  try { $lock.ReleaseMutex() } catch { }
+  $lock.Dispose()
 }

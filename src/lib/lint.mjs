@@ -4,7 +4,10 @@ import { PLACEHOLDER_RE, mediaBlock, strings, validateSpec, viewFor } from './sp
 import { entityHits, entityRules, forbiddenChars, numberTokens } from './text.mjs'
 
 // Fields whose strings are shown to an audience (numbers there must trace to a metric or allowed_numbers).
-const NARRATIVE = /^(meta\.(title|headline|summary)|story\.|audiences\.|quotes\[\d+\]\.text|formats\.video\.script|formats\.one_pager\.accent_heading)/
+const NARRATIVE = /^(meta\.(title|headline|summary)|story\.|audiences\.|quotes\[\d+\]\.text|formats\.video\.(script|hook|presenter\.role)|formats\.one_pager\.accent_heading)/
+// Words the video may show at once (one idea per screen); longer on-screen text needs a `screen:` short form.
+export const SCREEN_WORDS = 14
+const words = (s) => (s.match(/[\p{L}\p{N}][\p{L}\p{N}'.,%$+~-]*/gu) ?? []).length
 // Fields that are identifiers, paths or source bookkeeping (no voice rules).
 const BOOKKEEPING = /^(sources\[|media\[\d+\]\.path|entities\[|meta\.slug|metrics\[\d+\]\.(id|source)|quotes\[\d+\]\.(id|source)|allowed_numbers)/
 
@@ -50,7 +53,8 @@ export function lintStory(loaded) {
   const extStrings = strings({ title: views.external.title, headline: views.external.headline, summary: views.external.summary, team: views.external.team,
     challenge: views.external.challenge, before: views.external.before, approach: views.external.approach, unlocks: views.external.unlocks,
     results: { ...views.external.results, hero: views.external.results.hero.map((m) => `${m.display} ${m.label}`) }, power: views.external.powerOfCi,
-    quotes: views.external.quotes.all.map((q) => `${q.text} ${q.attribution}`), audiences: views.external.audiences, script: views.external.formats.video.script })
+    quotes: views.external.quotes.all.map((q) => `${q.text} ${q.attribution}`), audiences: views.external.audiences, script: views.external.formats.video.script,
+    lesson: views.external.lesson, hook: views.external.formats.video.hook, presenter: views.external.presenter?.role ?? null })
   for (const { path, value } of extStrings) {
     const bad = untraced(value, views.external.allowedNumbers)
     if (bad.length) errors.push({ path: `external:${path}`, message: `number(s) ${bad.join(', ')} are not approved for external use` })
@@ -60,7 +64,7 @@ export function lintStory(loaded) {
 
   // Every named person must be in the genericization map, or the external tier could leak the name.
   const covered = new Set(rules.filter((r) => r.kind === 'person').map((r) => r.match.toLowerCase()))
-  const people = [...(spec.meta.ci_practitioners ?? []), spec.meta.sponsor, ...(spec.quotes ?? []).map((q) => q.speaker), ...(spec.contacts ?? []), spec.approvals?.external_approver].filter(Boolean)
+  const people = [...(spec.meta.ci_practitioners ?? []), spec.meta.sponsor, ...(spec.quotes ?? []).map((q) => q.speaker), ...(spec.contacts ?? []), spec.approvals?.external_approver, spec.formats?.video?.presenter].filter(Boolean)
   for (const p of people) if (p.name && !covered.has(p.name.toLowerCase())) errors.push({ path: 'entities', message: `person '${p.name}' is not in entities (kind: person); add it with its external wording` })
 
   // Name-like phrases in narrative text that nothing covers (heuristic, warning only).
@@ -107,6 +111,21 @@ export function lintStory(loaded) {
     for (const [field, max] of [['title', 70], ['headline', 55], ['summary', 160]]) {
       if (v[field].length > max) errors.push({ path: `meta.${field}`, message: `${tier} ${field} is ${v[field].length} characters once rendered (max ${max}): "${v[field]}"` })
     }
+    if (v.lesson && v.lesson.length > 160) errors.push({ path: 'story.lesson', message: `${tier} lesson is ${v.lesson.length} characters once rendered (max 160): "${v.lesson}"` })
+  }
+  if (!spec.story.lesson) warnings.push({ path: 'story.lesson', message: 'no CI lesson: the case slide, story deck, one-pager, video and email close on one transferable sentence' })
+
+  // One idea per screen: the video shows these texts (or their `screen:` short forms) on their own.
+  const s = spec.story
+  const onScreen = [
+    ['story.challenge.points', (s.challenge.points ?? []).map((p) => (typeof p === 'string' ? p : p.screen ?? p.text))],
+    ['story.before.points', (s.before?.points ?? []).map((p) => (typeof p === 'string' ? p : p.screen ?? p.text))],
+    ['story.unlocks.items', (s.unlocks?.items ?? []).map((u) => u.screen ?? u.text)],
+    ['story.power_of_ci.items', (s.power_of_ci?.items ?? []).map((p) => p.screen ?? p.text)],
+  ]
+  for (const [path, texts] of onScreen) {
+    const long = texts.map((t, i) => [i + 1, words(t)]).filter(([, n]) => n > SCREEN_WORDS)
+    if (long.length) warnings.push({ path, message: `video shows item(s) ${long.map(([i, n]) => `${i} (${n} words)`).join(', ')} on screen: add a screen: short form of ${SCREEN_WORDS} words or fewer` })
   }
 
   // Media files and consent.
@@ -116,6 +135,10 @@ export function lintStory(loaded) {
     const why = mediaBlock(m, tier, SQ)
     if (why) warnings.push({ path: `media.${m.id}`, message: `left out of ${tier} outputs: ${why}` })
   }
+  const artifacts = views.external.media.list.filter((m) => ['slide', 'screenshot', 'image'].includes(m.kind)).map((m) => m.id)
+  if (artifacts.length) info.push({ path: 'media', message: `external artifact image(s) ${artifacts.join(', ')}: text inside images is not checked, so review them for names and internal figures before external use` })
+  const P = spec.formats?.video?.presenter
+  if (P && !views.external.presenter && (spec.media ?? []).some((m) => m.id === P.media)) info.push({ path: 'formats.video.presenter', message: "the presenter's take is not cleared for external use: the external video is narrated" })
   if (spec.approvals?.status !== 'approved') info.push({ path: 'approvals', message: `external approver ${spec.approvals?.external_approver?.name ?? 'TBD'}: external outputs are marked "${views.external.marker}"` })
 
   return { errors, warnings, info, views }

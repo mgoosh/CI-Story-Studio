@@ -17,6 +17,7 @@ const HELP = `CI Story Studio
   node src/cli.mjs extract <files or folders> --slug <slug>   Source files to text in work/<slug>/sources (encrypted files via Office)
   node src/cli.mjs lint <story.yaml>                    Gate A checks (schema, sources, numbers, names, voice)
   node src/cli.mjs interview <story.yaml>               15-minute interview guide for the gaps Gate A found
+  node src/cli.mjs camera-script <story.yaml> [--out <file.md>]   60-90 second presenter script for a human-led video (interview/camera-script.md)
   node src/cli.mjs view <story.yaml> --tier external    Print the resolved view a renderer receives
   node src/cli.mjs build <story.yaml> [--formats deck,onepager,email,video] [--tier internal|external|both] [--version v2] [--audience ebc|frontier|cvp] [--changed] [--force] [--out <dir>]
                                                         Build deliverables (versioned, never overwritten) and run Gate B/C.
@@ -179,6 +180,15 @@ const commands = {
   async interview(a) {
     const { interviewGuide } = await import('./intake/interview.mjs')
     console.log(`interview guide: ${interviewGuide(loadStory(a._[1]))}`)
+    return 0
+  },
+  async 'camera-script'(a) {
+    const loaded = loadStory(a._[1])
+    const gate = lintStory(loaded)
+    if (gate.errors.length) { console.log(formatLint(gate, `Gate A: ${loaded.spec.meta.slug}`)); console.error('Gate A failed: fix story.yaml first.'); return 1 }
+    const { writeCameraScript } = await import('./video/camera-script.mjs')
+    const outFile = a.out ? resolve(a.out) : join(storyDirOf(loaded.file), 'interview', 'camera-script.md')
+    console.log(`camera script: ${await writeCameraScript({ loaded, views: gate.views, outFile })}`)
     return 0
   },
   async packet(a) {
