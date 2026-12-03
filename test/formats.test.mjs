@@ -34,6 +34,28 @@ test('Gate B/C flags leaked names, dashes, untraced numbers and a missing draft 
   assert.match(all, /draft marker .* is missing/)
 })
 
+test('files in an output folder that the build did not make are vetted like rendered text', () => {
+  const tierDir = mkdtempSync(join(tmpdir(), 'cz-unmanaged-'))
+  const outDir = join(tierDir, 'v1')
+  const py = join(mkdtempSync(join(tmpdir(), 'cz-make-')), 'make.py')
+  const make = (file, lines) => {
+    writeFileSync(py, `from pptx import Presentation\nfrom pptx.util import Inches\np = Presentation()\ns = p.slides.add_slide(p.slide_layouts[6])\nfor i, t in enumerate(${JSON.stringify(lines)}):\n    s.shapes.add_textbox(Inches(1), Inches(1 + i), Inches(6), Inches(1)).text_frame.text = t\np.save(r"${file}")\n`)
+    execFileSync('python', [py])
+  }
+  execFileSync('python', ['-c', `import os; os.makedirs(r"${outDir}", exist_ok=True)`])
+  make(join(outDir, 'Hand-made one-slide.pptx'), ['Onboarding is 68% faster for Adele Vance', external.marker])
+  const bad = vetBuild(loaded, external, { outDir, formats: {} }, { privacy: false })
+  const msgs = bad.errors.map((e) => `${e.where} ${e.message}`).join('\n')
+  assert.match(msgs, /unmanaged:Hand-made one-slide\.pptx:slide 1.*untraced number\(s\) 68%/)
+  assert.match(msgs, /names Adele Vance/)
+  make(join(outDir, 'Hand-made one-slide.pptx'), ['Onboarding is >65% faster', external.marker])
+  make(join(tierDir, 'Stray.pptx'), ['Onboarding is >65% faster', external.marker])
+  const ok = vetBuild(loaded, external, { outDir, formats: {} }, { privacy: false })
+  assert.deepEqual(ok.errors, [])
+  assert.ok(ok.warnings.some((w) => w.where === 'unmanaged:..\\Stray.pptx' && /outside every version folder/.test(w.message)))
+  assert.deepEqual(ok.unmanaged.map((u) => [u.file, u.problems]), [['Hand-made one-slide.pptx', 0], ['..\\Stray.pptx', 0]])
+})
+
 test('case slide and story deck carry tier-correct figures and the draft marker', () => {
   const ext = JSON.stringify({ c: caseSlideData(external), d: storyDeckData(external, 'ebc') })
   assert.ok(ext.includes('>65%') && !ext.includes('68%') && !ext.includes('Adele Vance') && !ext.includes('$1.2M'))

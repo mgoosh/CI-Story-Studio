@@ -1,11 +1,12 @@
 // External sign-off packet: every claim, quote, name change and asset an approver needs to see, with its source.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { C, copyright, F } from '../lib/brand.mjs'
 import { withBrowser } from '../lib/browser.mjs'
 import { storyDirOf } from '../lib/paths.mjs'
 import { metricDisplay, viewFor } from '../lib/spec.mjs'
+import { strayFiles, unmanagedFiles } from './vet.mjs'
 
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 const row = (cells, tag = 'td') => `<tr>${cells.map((c) => `<${tag}>${c}</${tag}>`).join('')}</tr>`
@@ -23,6 +24,8 @@ export async function writePacket(loaded, { version, pdf = true } = {}) {
   const manifest = manifestFile && existsSync(manifestFile) ? JSON.parse(readFileSync(manifestFile, 'utf8')) : null
   const vetFile = manifestFile ? join(storyDirOf(loaded.file), 'outputs', 'external', version, 'vetting-report.txt') : null
   const vet = vetFile && existsSync(vetFile) ? readFileSync(vetFile, 'utf8') : null
+  const outDir = manifestFile ? dirname(manifestFile) : null
+  const extra = manifest ? [...unmanagedFiles(outDir, manifest), ...strayFiles(dirname(outDir)).map((f) => `..\\${f}`)] : []
 
   const html = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Sign-off packet: ${esc(spec.meta.title)}</title>
 <style>
@@ -65,7 +68,7 @@ ${(spec.entities ?? []).filter((e) => e.external !== e.match).map((e) => row([`$
 ${(spec.media ?? []).length ? `<table>${row(['Asset', 'Kind', 'Tiers', 'Consent'], 'th')}${spec.media.map((m) => row([esc(m.caption ?? m.path), esc(m.kind), esc(m.tiers.join(', ')), esc(m.consent ?? 'n/a')])).join('')}</table>` : '<p>None.</p>'}
 
 <h2>6. Outputs in this build</h2>
-${manifest ? `<table>${row(['Format', 'Files'], 'th')}${Object.entries(manifest.formats).map(([f, r]) => row([esc(f), r.error ? `<span class="draft">failed: ${esc(r.error)}</span>` : (r.files ?? []).map((x) => esc(x.path)).join('<br>')])).join('')}</table>` : '<p>No external build recorded for this version yet.</p>'}
+${manifest ? `<table>${row(['Format', 'Files'], 'th')}${Object.entries(manifest.formats).map(([f, r]) => row([esc(f), r.error ? `<span class="draft">failed: ${esc(r.error)}</span>` : (r.files ?? []).map((x) => esc(x.path)).join('<br>')])).join('')}${extra.length ? row(['<span class="draft">not built</span>', `${extra.map(esc).join('<br>')}<br><small>Hand-made or copied in: vetted with the same checks (see the report below), but not produced from the approved story.</small>`]) : ''}</table>` : '<p>No external build recorded for this version yet.</p>'}
 ${vet ? `<pre>${esc(vet)}</pre>` : ''}
 
 <h2>7. Sources</h2>

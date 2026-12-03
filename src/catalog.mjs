@@ -5,6 +5,7 @@ import { C, F, copyright } from './lib/brand.mjs'
 import { lintStory } from './lib/lint.mjs'
 import { LIBRARY, STORIES } from './lib/paths.mjs'
 import { loadStory } from './lib/spec.mjs'
+import { strayFiles, unmanagedFiles } from './vetting/vet.mjs'
 
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 const REPORT = /report|readout|read-out|summary|outbrief|out-brief/i
@@ -34,7 +35,8 @@ export function scanStories(dir = STORIES) {
         if (versions.length) {
           const latest = versions.at(-1)
           const m = JSON.parse(readFileSync(join(tdir, latest, 'manifest.json'), 'utf8'))
-          builds[tier] = { version: latest, formats: Object.keys(m.formats).filter((f) => !m.formats[f].error), builtAt: m.builtAt }
+          const extra = unmanagedFiles(join(tdir, latest), m).length + strayFiles(tdir).length
+          builds[tier] = { version: latest, formats: Object.keys(m.formats).filter((f) => !m.formats[f].error), builtAt: m.builtAt, extra }
         }
       }
       const s = loaded.spec
@@ -88,7 +90,7 @@ export function scanCandidates(repo = eventRepository(), stories = []) {
 export function writeCatalog({ withCandidates = true } = {}) {
   const stories = scanStories()
   const candidates = withCandidates ? scanCandidates(eventRepository(), stories) : []
-  const builds = (s) => ['internal', 'external'].map((t) => (s.builds[t] ? `${t} ${s.builds[t].version}: ${s.builds[t].formats.join(', ')}` : `${t}: none`)).join('<br>')
+  const builds = (s) => ['internal', 'external'].map((t) => (s.builds[t] ? `${t} ${s.builds[t].version}: ${s.builds[t].formats.join(', ')}${s.builds[t].extra ? ` <span class="warn">(+${s.builds[t].extra} file(s) not built here)</span>` : ''}` : `${t}: none`)).join('<br>')
   const html = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Customer Zero story catalog</title><style>
 body { font-family: ${F.webStack}; color: ${C.text}; margin: 32px; font-size: 13px; }
 h1 { color: ${C.burgundy}; margin: 0 0 4px; } h2 { color: ${C.plum}; margin-top: 28px; }
