@@ -83,6 +83,10 @@ export function validateSpec(spec) {
   need(Q, spec.formats?.one_pager?.back_quote, 'formats.one_pager.back_quote', 'quote')
   need(MD, spec.formats?.deck?.challenge_visual, 'formats.deck.challenge_visual', 'media')
   ;(spec.formats?.video?.clips ?? []).forEach((id, i) => need(MD, id, `formats.video.clips[${i}]`, 'media'))
+  ;(spec.formats?.video?.artifacts ?? []).forEach((x, i) => {
+    need(MD, x.media, `formats.video.artifacts[${i}].media`, 'media')
+    if (MD[x.media] && !['slide', 'screenshot', 'image'].includes(MD[x.media].kind)) errors.push({ path: `formats.video.artifacts[${i}].media`, message: `media '${x.media}' is a ${MD[x.media].kind}; artifacts are slides, screenshots or images` })
+  })
   ;(spec.formats?.video?.script ?? []).forEach((s, i) => need(MD, s.media, `formats.video.script[${i}].media`, 'media'))
   const presenter = spec.formats?.video?.presenter
   if (presenter) {
@@ -299,7 +303,8 @@ export function viewFor(loaded, tier) {
     contacts: (spec.contacts ?? []).filter((c) => (c.tiers ?? ['internal']).includes(tier)).map((c) => ({ name: c.name, role: c.role, email: ext ? null : c.email ?? null })),
     formats: {
       // hook and presenter are resolved for the tier here; renderers never read them from the raw spec.
-      video: { cut: 'exec-2min', voice: 'af_heart', speed: 1.0, pronunciations: {}, clips: [], ...(fmt.video ?? {}), script: (fmt.video?.script ?? []).map((sc, i) => ({ ...sc, lines: TA(sc.lines, `formats.video.script[${i}]`) })), hook: T1(fmt.video?.hook, 'formats.video.hook'), presenter },
+      video: { cut: 'exec-2min', voice: 'af_heart', speed: 1.0, pronunciations: {}, clips: [], ...(fmt.video ?? {}), script: (fmt.video?.script ?? []).map((sc, i) => ({ ...sc, lines: TA(sc.lines, `formats.video.script[${i}]`) })), hook: T1(fmt.video?.hook, 'formats.video.hook'), presenter,
+        artifacts: (fmt.video?.artifacts ?? []).filter((x) => MD[x.media]).map((x) => ({ media: MD[x.media], scene: x.scene })) },
       deck: { case_slide: true, story_deck: true, ...(fmt.deck ?? {}) },
       onePager: { ...(fmt.one_pager ?? {}), accentHeading: T(fmt.one_pager?.accent_heading ?? '', 'formats.one_pager.accent_heading') || null },
       email: { variants: ['cvp-fyi', 'ebc-followup'], ...(fmt.email ?? {}) },

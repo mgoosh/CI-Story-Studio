@@ -282,6 +282,17 @@
             "speed": { "type": "number", "minimum": 0.8, "maximum": 1.2, "default": 1.0 },
             "pronunciations": { "type": "object", "additionalProperties": { "type": "string" } },
             "clips": { "type": "array", "items": { "type": "string" }, "description": "Media ids of real interview or gemba clips to cut in." },
+            "artifacts": {
+              "type": "array", "maxItems": 6,
+              "description": "Real artifacts (slides, process maps, screenshots) the video shows full frame, labeled 'From the work', in the scene named. Each appears only in tiers where its media is allowed.",
+              "items": {
+                "type": "object", "required": ["media", "scene"], "additionalProperties": false,
+                "properties": {
+                  "media": { "type": "string" },
+                  "scene": { "enum": ["challenge", "before", "approach", "unlocks", "results", "power"] }
+                }
+              }
+            },
             "hook": {
               "oneOf": [{ "$ref": "#/$defs/tierText" }, { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/tierText" } }],
               "description": "Opening line, spoken in the first seconds: a question or the most surprising fact. The first entry for the tier is used; without one the hook is generated."
