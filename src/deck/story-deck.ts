@@ -193,16 +193,27 @@ function closeSlide(s: any) {
       slide.background = { color: C.white };
       slide.addImage({ path: B.logo, x: LAYOUT.LM, y: 0.55, w: 1.45, h: 0.31, altText: "Microsoft logo" });
       let y0 = 1.6;
+      let top = 1.2;
       if (s.quote) {
         slide.addShape("rect", { x: LAYOUT.LM, y: 1.45, w: 0.07, h: s.quote.height + 0.75, fill: { color: B.quoteBar }, line: { type: "none" } });
         slide.addText(`\u201C${s.quote.text}\u201D`, { x: LAYOUT.LM + 0.4, y: 1.35, w: 10.8, h: s.quote.height, fontSize: s.quote.pt, fontFace: FONTS.serif, color: B.quote, valign: "top", margin: 0, lineSpacingMultiple: 1.1 });
         slide.addText(s.quote.attribution, { x: LAYOUT.LM + 0.4, y: 1.5 + s.quote.height, w: 10.8, h: 0.45, fontSize: 14, fontFace: FONTS.serif, color: B.quote, margin: 0 });
         y0 = Math.max(3.9, 2.75 + s.quote.height);
+        top = 2.2 + s.quote.height;
       } else if (s.discuss) {
         slide.addText("Let's discuss", { x: LAYOUT.LM, y: 1.45, w: 8, h: 0.5, fontSize: 18, fontFace: FONTS.serif, color: C.accent, margin: 0 });
-        slide.addShape("rect", { x: LAYOUT.LM, y: 2.1, w: 0.07, h: 1.5, fill: { color: B.quoteBar }, line: { type: "none" } });
-        slide.addText(s.discuss, { x: LAYOUT.LM + 0.4, y: 2.0, w: 10.8, h: 1.7, fontSize: 32, fontFace: FONTS.serif, color: B.quote, valign: "middle", margin: 0 });
-        y0 = 4.35;
+        slide.addShape("rect", { x: LAYOUT.LM, y: 2.1, w: 0.07, h: s.discussH - 0.2, fill: { color: B.quoteBar }, line: { type: "none" } });
+        slide.addText(s.discuss, { x: LAYOUT.LM + 0.4, y: 2.0, w: 10.8, h: s.discussH, fontSize: s.discussPt, fontFace: FONTS.serif, color: B.quote, valign: "middle", margin: 0 });
+        y0 = Math.max(4.35, 2.65 + s.discussH);
+        top = 2.15 + s.discussH;
+      }
+      if (s.lesson) {
+        const ly = top + 0.25;
+        slide.addShape("rect", { x: LAYOUT.LM, y: ly, w: LAYOUT.CW, h: s.lesson.h, fill: { color: B.cardTint }, line: { type: "none" } });
+        slide.addShape("rect", { x: LAYOUT.LM, y: ly, w: 0.07, h: s.lesson.h, fill: { color: B.plum }, line: { type: "none" } });
+        slide.addText(s.lesson.heading, { x: LAYOUT.LM + 0.35, y: ly + 0.13, w: 6, h: 0.3, fontSize: 12, fontFace: FONTS.serif, color: B.plum, margin: 0 });
+        slide.addText(s.lesson.text, { x: LAYOUT.LM + 0.35, y: ly + 0.45, w: 11.6, h: s.lesson.h - 0.52, fontSize: s.lesson.pt, fontFace: FONTS.serif, color: C.accent, valign: "top", margin: 0, lineSpacingMultiple: 1.05 });
+        y0 = ly + s.lesson.h + 0.3;
       }
       if (s.next) {
         slide.addText(s.nextHeading, { x: LAYOUT.LM, y: y0, w: 6, h: 0.4, fontSize: 14, fontFace: FONTS.serif, color: C.accent, margin: 0 });

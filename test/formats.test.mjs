@@ -71,6 +71,18 @@ test('email variants follow the tier and report every visible string', () => {
   assert.ok(follow.includes(external.marker) && follow.includes('>65%') && !follow.includes('Adele'))
 })
 
+test('the CI lesson closes the case slide, the story deck and the email in both tiers', () => {
+  for (const view of [internal, external]) {
+    const caseLesson = caseSlideData(view).overrides.find((o) => o.id === 'ci-lesson')
+    assert.equal(caseLesson.text, `The CI lesson: ${view.lesson}`)
+    assert.equal(storyDeckData(view, 'ebc').slides.at(-1).lesson.text, view.lesson)
+    assert.ok(emailTexts(emailContent(view, 'cvp-fyi')).some((t) => t.text === `The CI lesson ${view.lesson}`))
+  }
+  const none = { ...internal, lesson: null }
+  assert.equal(caseSlideData(none).overrides.find((o) => o.id === 'ci-lesson'), undefined)
+  assert.equal(storyDeckData(none, 'ebc').slides.at(-1).lesson, null)
+})
+
 test('metadata scrub removes people and tenant metadata but keeps a valid package', () => {
   const dir = mkdtempSync(join(tmpdir(), 'cz-scrub-'))
   const pptx = join(dir, 'deck.pptx')

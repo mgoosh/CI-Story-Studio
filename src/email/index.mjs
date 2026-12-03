@@ -38,6 +38,7 @@ export function emailContent(view, variant, links = {}) {
     variant, subject, intro, story, quote,
     hero: view.results.hero.slice(0, 3),
     angle: a ? { heading: variant === 'cvp-fyi' ? 'Why it matters for your org' : 'What it could mean for you', text: a.angle, ask: a.ask } : null,
+    lesson: view.lesson ? { heading: 'The CI lesson', text: view.lesson } : null,
     next: view.next, ctas, attachmentsNote,
     signoff: variant === 'cvp-fyi' ? ['Best,', view.formats.email.from_name ?? ''].filter(Boolean) : ['Best regards,'],
     marker: view.marker, label: view.label, title: view.title, footer: copyright(view.year),
@@ -51,6 +52,7 @@ export function emailTexts(c) {
   c.hero.forEach((m, i) => t.push([`hero[${i}]`, `${m.display} ${m.label}`]))
   if (c.quote) t.push(['quote', `${c.quote.text} ${c.quote.attribution}`])
   if (c.angle) t.push(['angle', `${c.angle.heading} ${c.angle.text} ${c.angle.ask ?? ''}`])
+  if (c.lesson) t.push(['lesson', `${c.lesson.heading} ${c.lesson.text}`])
   c.ctas.forEach((x, i) => t.push([`cta[${i}]`, x.label]))
   c.signoff.forEach((s, i) => t.push([`signoff[${i}]`, s]))
   return t.filter(([, text]) => text).map(([where, text]) => ({ where: `${c.variant}:${where}`, text }))
@@ -83,6 +85,7 @@ ${marker}
 <tr><td style="padding:0 30px 4px 30px;">${c.story.map((s) => p(`<strong style="color:${C.burgundy};">${esc(s.lead)}</strong> ${esc(s.text)}`)).join('')}</td></tr>
 ${quote}
 ${angle}
+${c.lesson ? `<tr><td style="padding:0 30px 4px 30px;">${p(`<strong style="color:${C.plum};">${esc(c.lesson.heading)}.</strong> ${esc(c.lesson.text)}`)}</td></tr>` : ''}
 ${c.next ? `<tr><td style="padding:0 30px 4px 30px;">${p(`<strong style="color:${C.burgundy};">What&rsquo;s next.</strong> ${esc(c.next)}`)}</td></tr>` : ''}
 ${ctas}
 ${c.attachmentsNote ? `<tr><td style="padding:0 30px 4px 30px;">${p(esc(c.attachmentsNote), 'font-size:13px;color:#555555;')}</td></tr>` : ''}
@@ -100,6 +103,7 @@ export function emailText(c) {
   for (const s of c.story) lines.push(`${s.lead} ${s.text}`, '')
   if (c.quote) lines.push(`"${c.quote.text}"`, c.quote.attribution, '')
   if (c.angle) lines.push(`${c.angle.heading}. ${c.angle.text}${c.angle.ask ? ` ${c.angle.ask}` : ''}`, '')
+  if (c.lesson) lines.push(`${c.lesson.heading}. ${c.lesson.text}`, '')
   if (c.next) lines.push(`What's next. ${c.next}`, '')
   for (const x of c.ctas) lines.push(`${x.label}: ${x.href}`)
   if (c.attachmentsNote) lines.push(c.attachmentsNote)

@@ -10,6 +10,9 @@ param(
 # PowerPoint is only quit when no other presentation is open, windowless PowerPoint processes are only killed with
 # -KillOrphans, and CI Story Studio's own COM jobs take turns through a named mutex.
 $ErrorActionPreference = 'Stop'
+# PowerPoint resolves export paths against its own working folder, so make OutDir absolute (PowerShell's location, not
+# .NET's current directory, which Set-Location does not update).
+if (-not [IO.Path]::IsPathRooted($OutDir)) { $OutDir = Join-Path (Get-Location).Path $OutDir }
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 $tmp = Join-Path $env:TEMP ("cz-render-" + [guid]::NewGuid().ToString('N').Substring(0, 8))
 New-Item -ItemType Directory -Force -Path $tmp | Out-Null

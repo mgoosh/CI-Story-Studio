@@ -172,12 +172,13 @@
         (l) => set(page, { '--ul-h': `${l.h}pt`, '--ul-t': `${l.t}pt`, '--ul-d': `${l.d}pt`, '--ul-lh': String(l.lh), '--ul-gap': `${l.g}in` }),
         () => { const o = over(unlocks, 5.95); return { ok: !o, over: o ? [o] : [] } })
     }
-    const head = q('.power-h', page), list = q('.power', page), bq = q('.bquote', page)
-    const limit = () => (bq ? rect(bq).top - 0.28 : 10.35)
+    const head = q('.power-h', page), list = q('.power', page), bq = q('.bquote', page), lesson = q('.blesson', page)
+    // The list ends above whichever bottom block (closing quote, CI lesson) starts higher.
+    const limit = () => Math.min(bq ? rect(bq).top - 0.28 : 10.35, lesson ? rect(lesson).top - 0.28 : 10.35)
     if (list) {
       const P = [[12, 1.44, 6.5, 12], [11.5, 1.42, 6, 12], [11, 1.4, 5, 11.5], [10.5, 1.38, 4, 11], [10, 1.35, 4, 10.5]]
       step('back band', P.map(([p, lh, g, s]) => ({ p, lh, g, s, label: `lessons ${p}pt, quote ${s}pt` })),
-        (l) => set(page, { '--pw': `${l.p}pt`, '--pw-lh': String(l.lh), '--pw-gap': `${l.g}pt`, '--bq': `${l.s}pt`, '--bq-a': `${Math.max(9, l.s - 1)}pt` }),
+        (l) => set(page, { '--pw': `${l.p}pt`, '--pw-lh': String(l.lh), '--pw-gap': `${l.g}pt`, '--bq': `${l.s}pt`, '--bq-a': `${Math.max(9, l.s - 1)}pt`, '--bl-h': `${Math.max(8.5, l.s - 2)}pt` }),
         () => { const o = over(list, limit()); return { ok: !o, over: o ? [o] : [] } })
     }
     if (head) {

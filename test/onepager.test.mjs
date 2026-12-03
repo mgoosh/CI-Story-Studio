@@ -52,6 +52,7 @@ test('one-pager texts: external shows the draft marker and none of the internal-
   for (const s of ['$1.2M', 'Adele Vance', 'Lee Gu', 'Megan Bowen', 'Lighthouse', 'Contoso', '68%']) assert.ok(!all('external').includes(s), `external leaks ${s}`)
   assert.ok(all('internal').includes('$1.2M') && all('internal').includes('Adele Vance'))
   assert.ok(!all('internal').includes('DRAFT'))
+  for (const tier of ['internal', 'external']) assert.ok(texts[tier].some((t) => t.where.startsWith('back.') && t.text.includes(loaded.spec.story.lesson)), `${tier} one-pager has no CI lesson`)
   for (const tier of ['internal', 'external']) assert.deepEqual(forbiddenChars(all(tier)), [])
 })
 

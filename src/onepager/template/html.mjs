@@ -44,7 +44,7 @@ ${quote}
 
 function back(m) {
   const marker = m.marker ? `<div class="marker" data-x="text" data-name="Draft marker" data-valign="middle">${esc(m.marker)}</div>` : ''
-  const { card, unlocks, power, backQuote } = m
+  const { card, unlocks, power, backQuote, lesson } = m
   const list = (cls, glyph, points) => `<ul class="${cls}">${points.map((p) => `<li><span class="bul">${glyph}</span>${esc(p)}</li>`).join('')}</ul>`
   const bodyParts = []
   if (card.before) bodyParts.push(`<h3 class="before-h">${esc(card.before.heading)}</h3>${list('bullets', '\u2022', card.before.points)}`)
@@ -64,9 +64,14 @@ ${bodyParts.length ? `<div class="card-body" data-x="text" data-name="Card body"
       `<ol class="power${power.numbered ? '' : ' plain'}" data-x="text" data-name="${power.numbered ? 'Power of CI lessons' : 'Results'}" data-field="${power.field}">${power.items.map((p, i) =>
         `<li>${power.numbered ? `<span class="bul" data-bullet="num">${i + 1}.</span>` : ''}${p.lead ? `<b>${esc(p.lead)}</b> ` : ''}${esc(p.text)}</li>`).join('')}</ol>`
     : ''
+  // With a lesson, the closing quote and the lesson share the bottom of the band side by side.
   const bq = backQuote
-    ? `<div class="bquote" data-field="${esc(backQuote.field)}"><div class="qbar" data-x="shape" data-name="Closing quote bar"></div>` +
+    ? `<div class="bquote${lesson ? ' half' : ''}" data-field="${esc(backQuote.field)}"><div class="qbar" data-x="shape" data-name="Closing quote bar"></div>` +
       `<div class="bq" data-x="text" data-name="Closing quote"><p class="q">${quoted(backQuote.text)}</p><p class="qa">${esc(backQuote.attribution)}</p></div></div>`
+    : ''
+  const lessonHtml = lesson
+    ? `<div class="blesson${backQuote ? ' half' : ''}" data-field="${esc(lesson.field)}"><div class="lbar" data-x="shape" data-name="Lesson bar"></div>` +
+      `<div class="bl" data-x="text" data-name="CI lesson"><p class="lh">${esc(lesson.heading)}</p><p class="lt">${esc(lesson.text)}</p></div></div>`
     : ''
   return `<section class="page back" data-name="back">
 <div class="band" data-x="shape" data-name="Navy band"></div>
@@ -75,6 +80,7 @@ ${cardHtml}
 ${unlocksHtml}
 ${powerHtml}
 ${bq}
+${lessonHtml}
 <div class="copyright" data-x="text" data-name="Copyright">${esc(m.copyright)}</div>
 ${marker}
 </section>`

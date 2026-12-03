@@ -92,6 +92,7 @@ export function buildModel(view, { audience = view.tier === 'external' ? 'ebc' :
       unlocks,
       power,
       backQuote,
+      lesson: view.lesson ? { heading: 'The CI lesson', text: view.lesson, field: 'story.lesson' } : null,
       copyright: copyright(view.year),
     },
   }

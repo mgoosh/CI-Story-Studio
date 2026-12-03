@@ -109,6 +109,15 @@ test('Gate A rejects a cost metric marked for external use', () => {
   assert.ok(r.errors.some((e) => /cost metric 'cost-savings' cannot be allowed externally/.test(e.message)))
 })
 
+test('Gate A caps the rendered lesson and asks for short on-screen forms', () => {
+  const r = lintStory(mutated((s) => {
+    s.story.lesson = `Map the whole flow with the people who run it, then fix the handoffs before you automate anything, and keep ${'measuring every week '.repeat(3)}after.`
+    s.story.unlocks.items[0].screen = 'An agent checks partner documents at intake and flags any gaps before a person opens it'
+  }))
+  assert.ok(r.errors.some((e) => e.path === 'story.lesson' && /characters once rendered \(max 160\)/.test(e.message)))
+  assert.ok(r.warnings.some((w) => w.path === 'story.unlocks.items' && /item\(s\) 1 \(16 words\)/.test(w.message)))
+})
+
 test('number tokens normalize hero forms', () => {
   assert.deepEqual(numberTokens('>65% faster, 4x more, $1.2M saved, 1,200 partners').map((t) => t.norm), ['65', '4', '1.2', '1200'])
   assert.equal(forbiddenChars('a \u2013 b').length, 1)

@@ -77,7 +77,13 @@ ul, ol { list-style: none; }
 .power .bul { width: .5in; margin-left: -.5in; font: 700 calc(var(--pw, 12pt) * 1.5)/0 var(--font-text); color: var(--sky); }
 .power b { font-weight: 700; color: var(--sky); }
 .bquote { left: .5in; width: 6.3in; bottom: .72in; padding-left: .3in; }
+.bquote.half { width: 3.7in; }
 .bquote .qbar { background: var(--ms-blue); }
 .bq p { font: 600 var(--bq, 12pt)/1.3 var(--font-text); color: var(--sky); }
 .bq .qa { font-size: var(--bq-a, 11pt); line-height: 1.2; color: #fff; margin-top: 6pt; }
+.blesson { left: .5in; width: 6.3in; bottom: .72in; padding-left: .3in; }
+.blesson.half { left: 4.5in; width: 3.5in; }
+.lbar { position: absolute; left: 0; top: 0; bottom: 0; width: .042in; border-radius: .021in; background: var(--sky); }
+.bl .lh { font: 700 var(--bl-h, 10pt)/1.2 var(--font-text); color: var(--sky); text-transform: uppercase; letter-spacing: .04em; margin-bottom: 4pt; }
+.bl .lt { font: 600 var(--bq, 12pt)/1.3 var(--font-text); color: #fff; }
 .copyright { right: .5in; top: 10.567in; width: 3.49in; text-align: right; font: 400 8pt/1.2 var(--font-text); color: #fff; }

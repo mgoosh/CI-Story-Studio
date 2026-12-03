@@ -48,6 +48,12 @@ export function caseSlideData(view) {
   const overrides = []
   const style = (target, fontSize) => overrides.push({ op: 'styleText', target, fontSize })
 
+  // The CI lesson runs under the assertion title, in the space above the two panels.
+  if (view.lesson) {
+    const text = `The CI lesson: ${view.lesson}`
+    overrides.push({ op: 'addText', id: 'ci-lesson', text, x: 0.534, y: 1.0, w: 12.27, h: 0.46, style: { fontFace: 'Segoe UI Semibold', fontSize: fitPt(text, { w: 12.2, h: 0.44, pt: 14, min: 11 }), color: hex(BC.plum), align: 'left' } })
+  }
+
   const points = view.challenge.points.slice(0, 3)
   variables['challenge-bullets'] = points.join('\n')
   const bp = fitPt(points.join('\n'), { w: 6.0, h: 1.45, pt: 14, min: 11, indent: 0.25 })
@@ -229,11 +235,21 @@ export function storyDeckData(view, audience) {
 
   const closing = view.quotes.closing
   const ask = view.audiences[audience]?.ask ?? null
-  if (closing || view.next || ask) {
+  if (closing || view.next || ask || view.lesson) {
+    // With a lesson band on the slide, the quote and discussion prompt get less height so the next steps still fit
+    // above the label.
+    let lesson = null
+    if (view.lesson) {
+      const pt = fitPt(view.lesson, { w: 11.6, h: 0.62, pt: 20, min: 14, leading: 1.15 })
+      lesson = { heading: 'The CI lesson', text: view.lesson, pt, h: 0.55 + textHeight(view.lesson, { w: 11.6, pt, leading: 1.15 }) }
+    }
+    const discuss = closing ? null : ask
+    const discussPt = discuss ? fitPt(discuss, { w: 10.8, h: lesson ? 1.1 : 1.7, pt: 32, min: 22 }) : null
     slides.push({
-      kind: 'close', quote: quoteFor(closing, { w: 10.8, h: 2.4 }, 28), nextHeading: "What's next", next: view.next,
+      kind: 'close', quote: quoteFor(closing, { w: 10.8, h: lesson ? 1.35 : 2.4 }, 28), nextHeading: "What's next", next: view.next,
       // Without a cleared quote the close becomes a discussion prompt for the practitioner-led conversation.
-      discuss: closing ? null : ask,
+      discuss, discussPt, discussH: discuss ? Math.min(lesson ? 1.1 : 1.7, textHeight(discuss, { w: 10.8, pt: discussPt }) + 0.1) : null,
+      lesson,
       contacts: view.contacts.map((c) => [c.name, c.role, c.email].filter(Boolean).join(', ')),
     })
   }
@@ -256,7 +272,7 @@ export function notesFor(view, slides, audience) {
         const a = view.audiences[audience]
         return `${view.powerOfCi.items.map((p) => `${p.lead} ${p.text}`).join(' ')}${a ? ` ${a.angle}${a.ask ? ` A question for the room: ${a.ask}` : ''}` : ''}`
       }
-      case 'close': return [view.quotes.closing ? `${quoteMark(view.quotes.closing.text)} ${view.quotes.closing.attribution}.` : '', view.next ?? '', view.contacts.length ? `To learn more, contact ${view.contacts.map((c) => c.name).join(' or ')}.` : ''].filter(Boolean).join(' ')
+      case 'close': return [view.quotes.closing ? `${quoteMark(view.quotes.closing.text)} ${view.quotes.closing.attribution}.` : '', view.lesson ? `If you take one thing away: ${view.lesson}` : '', view.next ?? '', view.contacts.length ? `To learn more, contact ${view.contacts.map((c) => c.name).join(' or ')}.` : ''].filter(Boolean).join(' ')
       default: return ''
     }
   })
@@ -266,7 +282,7 @@ export function caseNotes(view, audience) {
   const internal = view.tier === 'internal'
   const a = view.audiences[audience]
   const hero = view.results.hero.slice(0, 2).map((m) => `${m.display} ${m.label}${internal && m.sourceNote ? ` (source: ${m.sourceNote})` : ''}`).join('; ')
-  return [view.headline + '.', sentences(view.challenge.summary[0], 3), sentences(view.approach.summary.at(-1), 2), hero ? `The results: ${hero}.` : '', a ? a.angle : ''].filter(Boolean).join(' ')
+  return [view.headline + '.', sentences(view.challenge.summary[0], 3), sentences(view.approach.summary.at(-1), 2), hero ? `The results: ${hero}.` : '', view.lesson ? `The lesson: ${view.lesson}` : '', a ? a.angle : ''].filter(Boolean).join(' ')
 }
 
 function runBuilder(project, log) {
