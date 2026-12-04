@@ -124,10 +124,13 @@ export function caseSlideData(view) {
   return { variables, overrides }
 }
 
-function quoteFor(q, box, base) {
+// PowerPoint spaces lines at the line-spacing multiple times Segoe UI's single spacing (about 1.2 times the size), and
+// the box width must be the text box the slide draws, or the attribution below lands on the quote's last lines.
+function quoteFor(q, box, base, lineSpacing = 1.15) {
   if (!q) return null
-  const pt = fitPt(quoteMark(q.text), { ...box, pt: base, min: base - 6, em: 0.54, leading: 1.15 })
-  return { text: q.text, attribution: q.attribution, pt, height: Math.min(box.h, textHeight(quoteMark(q.text), { w: box.w, pt, em: 0.54, leading: 1.15 }) + 0.1) }
+  const leading = lineSpacing * 1.2
+  const pt = fitPt(quoteMark(q.text), { ...box, pt: base, min: base - 6, em: 0.54, leading })
+  return { text: q.text, attribution: q.attribution, pt, height: Math.min(box.h, textHeight(quoteMark(q.text), { w: box.w, pt, em: 0.54, leading }) + 0.1) }
 }
 
 /** The 5-8 slide story deck: one slide per CI-format beat the view has content for. */
@@ -173,7 +176,7 @@ export function storyDeckData(view, audience) {
     slides.push({
       kind: 'before', title: view.before.heading, context: null, items, cols, gridW,
       itemPt: Math.min(...items.map((it) => fitPt(it.text, { w: cardW - 1.25, h: cardH - 0.45, pt: 16, min: 11 }))),
-      quote: quoteFor(opening, { w: 3.95, h: 3.6 }, 20),
+      quote: quoteFor(opening, { w: 3.75, h: 3.6 }, 20),
     })
   }
 
@@ -246,7 +249,7 @@ export function storyDeckData(view, audience) {
     const discuss = closing ? null : ask
     const discussPt = discuss ? fitPt(discuss, { w: 10.8, h: lesson ? 1.1 : 1.7, pt: 32, min: 22 }) : null
     slides.push({
-      kind: 'close', quote: quoteFor(closing, { w: 10.8, h: lesson ? 1.35 : 2.4 }, 28), nextHeading: "What's next", next: view.next,
+      kind: 'close', quote: quoteFor(closing, { w: 10.8, h: lesson ? 1.35 : 2.4 }, 28, 1.1), nextHeading: "What's next", next: view.next,
       // Without a cleared quote the close becomes a discussion prompt for the practitioner-led conversation.
       discuss, discussPt, discussH: discuss ? Math.min(lesson ? 1.1 : 1.7, textHeight(discuss, { w: 10.8, pt: discussPt }) + 0.1) : null,
       lesson,

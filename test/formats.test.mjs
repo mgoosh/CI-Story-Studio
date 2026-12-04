@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { caseSlideData, storyDeckData } from '../src/deck/index.mjs'
 import { emailContent, emailTexts } from '../src/email/index.mjs'
+import { sentences } from '../src/lib/fit.mjs'
 import { loadStory, viewFor } from '../src/lib/spec.mjs'
 import { untracedNumbers, vetBuild } from '../src/vetting/vet.mjs'
 
@@ -13,6 +14,12 @@ const FIXTURE = new URL('../fixtures/contoso/story.yaml', import.meta.url).pathn
 const loaded = loadStory(FIXTURE)
 const internal = viewFor(loaded, 'internal')
 const external = viewFor(loaded, 'external')
+
+test('a period inside a figure does not end a sentence in email and deck excerpts', () => {
+  const text = 'Requests are worked by hand. In FY26 Azure handled 11.26M requests and approved 21%. Then volume grew.'
+  assert.equal(sentences(text, 2), 'Requests are worked by hand. In FY26 Azure handled 11.26M requests and approved 21%.')
+  assert.equal(sentences('No closing stop', 1), 'No closing stop')
+})
 
 test('number tracing ignores list ordinals but flags figures outside the tier', () => {
   assert.deepEqual(untracedNumbers('2.', external.allowedNumbers), [])

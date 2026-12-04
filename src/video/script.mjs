@@ -486,7 +486,9 @@ function sceneItems(s, view, ctx) {
   switch (s.type) {
     case 'challenge': {
       const hook = ctx.hook
-      const stats = (view.challenge.metrics ?? []).filter((m) => m.display && m.id !== hook.stat?.metricId).slice(0, 3)
+      // Only a figure the narration says gets a stat card, so only those cards can stand in for a point that cites it.
+      const said = s.lines.map((l) => l.text).join(' ')
+      const stats = (view.challenge.metrics ?? []).filter((m) => m.display && m.id !== hook.stat?.metricId && said.includes(m.display)).slice(0, 3)
       const byItem = (view.challenge.screenPoints ?? view.challenge.points).map((p, i) => statement(p, { item: i }))
       const byStat = (b) => stats.some((m) => b.text.includes(m.display))
       const byHook = (b) => (hook.stat && b.text.includes(hook.stat.display)) || similarity(b.text, hook.say) >= 0.5

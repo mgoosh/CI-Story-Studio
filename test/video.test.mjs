@@ -174,6 +174,17 @@ test('a results statement that restates a hero metric is not shown after its met
   assert.ok(!results.beats.some((b) => b.text === restated), results.beats.map((b) => b.text ?? b.display).join(' | '))
 })
 
+test('a challenge point keeps its card when the narration never says its figure', () => {
+  const extra = { id: 'handoffs', display: '7 handoffs', label: 'per application', kind: 'count' }
+  const point = 'Partners waited through 7 handoffs across four teams'
+  const ch = views.internal.challenge
+  const v = { ...views.internal, challenge: { ...ch, metrics: [extra, ...ch.metrics], points: [point, ...ch.points], screenPoints: [point, ...(ch.screenPoints ?? ch.points)] } }
+  const challenge = buildScript(v).scenes.find((x) => x.type === 'challenge')
+  const shown = challenge.beats.map((b) => b.text ?? b.display).join(' | ')
+  assert.ok(challenge.beats.some((b) => b.type === 'statement' && b.text === point), shown)
+  assert.ok(!challenge.beats.some((b) => b.display === '7 handoffs'), shown)
+})
+
 test('pace counts picture changes a minute and the longest hold on 43x24 grayscale frames', () => {
   const frame = (v) => new Uint8Array(43 * 24).fill(v)
   // One frame a second: a big change every 4 s with a flicker (mean difference 5) between, then a 12 s hold to the end.

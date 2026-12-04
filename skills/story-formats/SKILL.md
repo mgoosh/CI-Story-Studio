@@ -126,14 +126,19 @@ voice over graphics and real visuals) and the team's gemba-film principles:
   when neither fits.
 - Beats: statement cards use the `screen:` short forms. A scene opens on what its first line says (never on an
   unrelated point), a results statement that restates a hero metric is left out, and a long sentence with nothing else
-  to show gets a card of the part being said.
+  to show gets a card of the part being said. A challenge point that cites a figure gives way to that figure's stat
+  card only when the narration says the figure (in the external cut, a figure that falls back to words keeps its
+  point on screen). Cards alternate sides across the whole video: the side names where a statement's disc, a
+  figure's panel, an unlock's tile or a pillar's disc sits.
 - Artifacts: `formats.video.artifacts: [{ media, scene }]`. Media `kind: slide` takes a `.pptx` `path` and a `slide`
   number; the slide is exported through PowerPoint and cached in `work\_media`. An artifact shows full frame after
   the scene's first statement. The usual media tier rules apply, so slides tagged internal never reach the external
   cut. Gate A cannot read text inside an image: check artifacts by eye.
 - Options:
   - `formats.video.voice` and `speed` (0.8 to 1.2).
-  - `pronunciations`: written form mapped to spoken form, for a word Whisper or a listener gets wrong.
+  - `pronunciations`: written form mapped to spoken form, for a word Whisper or a listener gets wrong. Spell numbers
+    out in a spoken form (`FY26: F Y twenty-six`): Gate B traces digits in the spoken narration too, so `F Y 26`
+    fails as an untraced 26.
   - `clips`: media ids of `video-clip` media with `clip.in`, `clip.out` and `clip.quote` (a quote id, or the
     transcript as free text).
   - `script`: authored narration per scene, used verbatim instead of the generated lines.

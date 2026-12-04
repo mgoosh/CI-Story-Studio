@@ -50,10 +50,10 @@ export function overlap(text, other) {
   return a.length ? a.filter((w) => b.has(w)).length / a.length : 0
 }
 
-/** First n sentences of a paragraph. */
+/** First n sentences of a paragraph. A period inside a figure ("11.26M") does not end a sentence. */
 export function sentences(text, n = 1) {
-  const parts = String(text ?? '').match(/[^.!?]+[.!?]+(\s|$)/g) ?? [String(text ?? '')]
-  return parts.slice(0, n).join('').trim()
+  const parts = String(text ?? '').replace(/\s+/g, ' ').trim().split(/(?<=[.!?]["\u201D)]?)\s+(?=["\u201C(]?[A-Z0-9])/)
+  return parts.slice(0, n).join(' ').trim()
 }
 
 export const capFirst = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s)

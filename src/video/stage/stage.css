@@ -31,16 +31,17 @@ svg.ico.grad { stroke: url(#gIcon); }
 .scene.dark .beat { background: var(--navy); }
 .scene.quote .beat { background: var(--grad-card); }
 
-/* statement: one short line of text beside a large icon disc; consecutive statements swap sides */
+/* statement: one short line of text beside a large icon disc; the side names where the disc sits, as for figures,
+   unlocks and pillars, so a statement after any of them lands on the other side */
 .st-disc { position: absolute; top: 330px; width: 420px; height: 420px; border-radius: 50%; background: var(--grad-icon); display: grid; place-items: center;
   box-shadow: 0 30px 70px rgba(139,46,114,.26); }
 .st-disc svg { width: 44%; height: 44%; }
-.st.L .st-disc { left: 1380px; }
-.st.R .st-disc { left: 120px; }
+.st.L .st-disc { left: 120px; }
+.st.R .st-disc { left: 1380px; }
 .st-text { position: absolute; top: 170px; height: 720px; width: 1140px; display: flex; align-items: center; font-weight: 600; font-size: 76px; line-height: 1.14;
   letter-spacing: -.01em; color: var(--text); }
-.st.L .st-text { left: 120px; }
-.st.R .st-text { left: 660px; }
+.st.L .st-text { left: 660px; }
+.st.R .st-text { left: 120px; }
 .scene.before .st-disc { background: var(--slate); box-shadow: 0 30px 70px rgba(42,68,111,.26); }
 .scene.dark .st-text { color: #fff; }
 
