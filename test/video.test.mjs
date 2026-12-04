@@ -6,7 +6,7 @@ import { SCREEN_WORDS, planBeats, screenParts, screenWords } from '../src/video/
 import { cameraBeats } from '../src/video/camera-script.mjs'
 import { alignSentences, presenterTexts, presenterTimeline, screenTake } from '../src/video/presenter.mjs'
 import { paceStats } from '../src/video/qa.mjs'
-import { BUDGET, buildScript, captionChunks, hookFor, screenTexts, spoken } from '../src/video/script.mjs'
+import { BUDGET, buildScript, captionChunks, hookFor, screenTexts, sentences, spoken } from '../src/video/script.mjs'
 import { plantedLine, withPresenter } from '../src/video/testclip.mjs'
 
 const FIXTURE = fileURLToPath(new URL('../fixtures/contoso/story.yaml', import.meta.url))
@@ -39,8 +39,8 @@ test('a tight budget drops optional lines first and never the required ones', ()
 })
 
 test('the spoken form applies pronunciations while captions keep the written form', () => {
-  const say = spoken('Contoso ran a gemba walk and a kaizen: >65% faster, 4x more, $1.2M saved, ~119 days, 1.1 GW, 20+ weeks.', { Contoso: 'con toe so' })
-  assert.equal(say, 'con-toe-so ran a ghemba walk and a kai-zen: more than 65 percent faster, four times more, 1.2 million dollars saved, about 119 days, 1.1 gigawatts, more than 20 weeks.')
+  const say = spoken('Contoso ran a gemba walk and a kaizen: >65% faster, 4x more, $1.2M saved, ~119 days, 1.1 GW, 20+ weeks, 25K+ makers.', { Contoso: 'con toe so' })
+  assert.equal(say, 'con-toe-so ran a ghemba walk and a kai-zen: more than 65 percent faster, four times more, 1.2 million dollars saved, about 119 days, 1.1 gigawatts, more than 20 weeks, more than 25 thousand makers.')
   const results = lines(scripts.internal).find((l) => l.text.startsWith('The results:'))
   assert.match(results.say, /68 percent reduction/)
   assert.match(results.say, /four times more partners/)
@@ -197,6 +197,15 @@ test('spoken sentences align to the camera-script beats in order; a stray senten
   assert.equal(a[1].ref.text, 'Onboarding passed through four teams, each checking the same documents.')
   assert.equal(a[2].ref, null)
   assert.equal(a[3].ref.index, 0)
+})
+
+test('the camera script does not have the presenter restate the hook in the problem beat', () => {
+  const first = sentences(views.external.challenge.summary[0])[0]
+  const v = { ...views.external, formats: { ...views.external.formats, video: { ...views.external.formats?.video, hook: first } } }
+  const beats = cameraBeats(v)
+  const bare = (s) => s.replace(/[.!?]$/, '')
+  assert.ok(beats.find((b) => b.id === 'hook').lines.some((l) => bare(l.text) === bare(first)))
+  assert.ok(!beats.find((b) => b.id === 'problem').lines.some((l) => bare(l.text) === bare(first)))
 })
 
 test('a planted internal-only line in a presenter take is cut externally and never reaches the texts', () => {

@@ -5,6 +5,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { squash, wordCount } from '../lib/text.mjs'
+import { similarity } from './beats.mjs'
 import { hookFor, plainSpoken, sceneLines, sentences } from './script.mjs'
 
 export const CAMERA = { minWords: 150, maxWords: 225, wordsPerMinute: 150 }
@@ -25,9 +26,12 @@ export function cameraBeats(view) {
   const firstUnlock = view.unlocks?.items?.[0] ? sentences(view.unlocks.items[0].text)[0] : null
   const lesson = view.lesson ?? view.headline
   const ask = askOf(view)
+  const hookLines = sceneLines('hook', view, hook).map((l) => line(l.text, REQUIRED))
+  // A problem line that restates the hook would have the presenter say the same thing twice in ten seconds.
+  const problem = sceneLines('challenge', view, hook).map((l) => line(l.text, l.priority)).filter((l) => !hookLines.some((h) => similarity(h.text, l.text) >= 0.6))
   const beats = [
-    { id: 'hook', scene: 'hook', title: 'Hook', lines: sceneLines('hook', view, hook).map((l) => line(l.text, REQUIRED)) },
-    { id: 'problem', scene: 'challenge', title: 'The problem', lines: sceneLines('challenge', view, hook).map((l) => line(l.text, l.priority)) },
+    { id: 'hook', scene: 'hook', title: 'Hook', lines: hookLines },
+    { id: 'problem', scene: 'challenge', title: 'The problem', lines: problem },
     { id: 'ci', scene: 'approach', title: 'What CI did', lines: [...sceneLines('approach', view, hook).map((l) => line(l.text, l.priority)), ...(firstUnlock ? [line(firstUnlock, 55)] : [])] },
     { id: 'results', scene: 'results', title: 'Results', lines: sceneLines('results', view, hook).map((l) => line(l.text, l.priority)) },
     { id: 'lesson', scene: 'close', title: 'The CI lesson and the ask', lines: [line(lesson, REQUIRED), ...(ask ? [line(ask, REQUIRED)] : [])] },

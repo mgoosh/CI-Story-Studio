@@ -32,6 +32,7 @@ export function plainSpoken(text) {
   s = s.replace(/\b(about|around|roughly|approximately|nearly|almost)\s+~\s?/gi, '$1 ')
   s = s.replace(/([$\u20AC\u00A3])\s?(\d+(?:\.\d+)?)\s?(thousand|million|billion|trillion|bn|K|k|M|B|T)\b/g, (_, c, n, m) => `${n} ${MAG[m]} ${CUR[c][1]}`)
   s = s.replace(/([$\u20AC\u00A3])(\d[\d,]*(?:\.\d+)?)/g, (_, c, n) => `${n} ${CUR[c][Number(n.replace(/,/g, '')) === 1 ? 0 : 1]}`)
+  s = s.replace(/\b(\d+(?:\.\d+)?)(K|M|B|bn)\+(?=[\s,.;:)]|$)/g, (_, n, m) => `more than ${n} ${MAG[m]}`)
   s = s.replace(/\b(\d+(?:\.\d+)?)(K|M|B|bn)\b/g, (_, n, m) => `${n} ${MAG[m]}`)
   s = s.replace(/(\d+(?:\.\d+)?)\s?%\+/g, 'over $1 percent')
   s = s.replace(/(\d+(?:\.\d+)?)\+(?=[\s,.;:)]|$)/g, 'more than $1')
