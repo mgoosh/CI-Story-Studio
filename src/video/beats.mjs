@@ -76,6 +76,8 @@ export function splitSentences(text) {
 }
 
 const CONJ = /^(and|but|so|then|because|which|while|where|when|until|since|although|whereas|unless|or)$/i
+// A clause that finishes a list begun before a comma: one or two words, then "and" or "or" ("legal and product...").
+const LIST_REST = /^[\p{L}\p{N}'-]+(?:\s[\p{L}\p{N}'-]+)?\s(?:and|or)\s/iu
 // A screen block does not end on a function word or a bare auxiliary ("...legacy process is").
 const WEAK_END = /^(a|an|the|of|in|on|at|to|for|by|with|and|or|but|from|as|its|their|our|this|that|these|those|every|each|no|more|than|up|is|are|was|were|be|been|will|would|can|could|should|has|have|had|do|does|did|not)$/i
 function breakCost(w, next) {
@@ -293,11 +295,16 @@ export function planBeats(lines, items, { dur, gap = 0.32, hold = HOLD } = {}) {
     const from = s.line.indexOf(s.text)
     if (from < 0) return null
     let at = 0
+    let prev = null
     for (const p of screenParts(s.line)) {
       const pos = s.line.indexOf(p, at)
       if (pos < 0) continue
       at = pos + p.length
+      const before = prev
+      prev = p
       if (pos !== from || /[,;:]$/.test(p)) continue
+      // The rest of a list ("security, | legal and product leaders...") would drop the first items and change the claim.
+      if (before && /,$/.test(before) && LIST_REST.test(p)) return null
       const card = p.charAt(0).toUpperCase() + p.slice(1)
       return screenWords(card) >= 4 && !CONJ.test(p.split(' ')[0]) && !shown.has(norm(card)) ? card : null
     }

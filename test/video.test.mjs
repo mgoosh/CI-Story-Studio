@@ -160,6 +160,10 @@ test('a long sentence with nothing else to show gets a card of the part being sa
     { text: 'With security, legal and product teams, the CI team aligned on near-term fixes across every barrier we found.', chunks: ['With security, legal and product teams,', 'the CI team aligned on near-term fixes', 'across every barrier we found.'] },
   ], { methods: [{ beat: { type: 'method', index: 0 }, keys: ['root cause'] }, { beat: { type: 'method', index: 1 }, keys: ['aligned'] }] }, { dur: (c) => 0.45 * c.split(' ').length })
   assert.deepEqual(lead.beats.map((b) => b.text ?? b.type), ['method', 'method'])
+  // Nor is the rest of a list split at its comma ("security, | legal and product leaders...").
+  const list = planBeats([{ text: 'Following real makers through every blocker turned anecdotes into evidence that security, legal and product leaders could act on together.', chunks: ['Following real makers through every blocker', 'turned anecdotes into evidence that security,', 'legal and product leaders could act on together.'] }],
+    { methods: [{ beat: { type: 'method', index: 0 }, keys: ['blocker'] }] }, { dur: (c) => 0.45 * c.split(' ').length })
+  assert.deepEqual(list.beats.map((b) => b.text ?? b.type), ['method'])
 })
 
 test('a results statement that restates a hero metric is not shown after its metric card', () => {
