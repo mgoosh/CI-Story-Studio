@@ -104,7 +104,16 @@ export function clipInfo(script) {
   return info
 }
 
-/** Place scenes, lines, caption phrases and cues on the timeline. */
+/** Beats with start times: each starts on its cue; the first starts with its scene. Part cues become times too. */
+export function resolveBeats(beats = [], sc) {
+  return beats.map((b, i) => ({
+    ...b,
+    t: i === 0 || b.cue == null || sc.cues[b.cue] == null ? sc.start : sc.cues[b.cue],
+    ...(b.partCues ? { partTimes: b.partCues.map((n) => sc.cues[n] ?? null) } : {}),
+  }))
+}
+
+/** Place scenes, lines, caption phrases, cues and beats on the timeline. */
 export function layout(script, audio, clips) {
   const lines = []
   const scenes = []
@@ -120,7 +129,7 @@ export function layout(script, audio, clips) {
       for (const ch of c.chunks) captions.push({ text: ch.text, start: r3(t + ch.from), end: r3(t + ch.to), clip: s.id })
       t += c.dur + PACE.clipPost
     } else if (!s.lines.length && s.type !== 'close') {
-      t += s.type === 'title' ? 3.5 : PACE.silentHold
+      t += s.type === 'hook' ? 3.5 : PACE.silentHold
     }
     for (const l of s.lines) {
       t += l.pre
@@ -132,16 +141,24 @@ export function layout(script, audio, clips) {
         captions.push(cap)
       }
       for (const [name, idx] of Object.entries(l.cues)) sc.cues[name] = entry.chunks[idx].start
+      // Beat cues: a phrase and an offset into it (a quote sentence can start mid-phrase).
+      for (const [name, at] of Object.entries(l.cueAt ?? {})) {
+        const c = entry.chunks[at.ci] ?? entry.chunks.at(-1)
+        sc.cues[name] = r3(c.start + (at.frac ?? 0) * (c.end - c.start))
+      }
       lines.push(entry)
       sc.lines.push({ id: l.id, start: entry.start, end: entry.end })
       t += a.dur + l.post + PACE.gap
     }
     t += s.post ?? 0
     sc.start = r3(sc.start)
+    sc.beats = resolveBeats(s.beats, sc)
     scenes.push(sc)
   })
   const last = scenes.at(-1)
-  const duration = Math.ceil(((last.type === 'close' ? last.start : t) + PACE.tail) * FPS) / FPS
+  // A narrated close (the CI lesson) holds briefly after its last word; a silent close holds a few seconds.
+  const end = last.type === 'close' ? (last.lines.length ? t - PACE.gap + PACE.tail : last.start + PACE.closeHold) : t + PACE.tail
+  const duration = Math.ceil(end * FPS) / FPS
   scenes.forEach((s, i) => (s.end = r3(i + 1 < scenes.length ? scenes[i + 1].start : duration)))
   // A clip shows its first frame once its frame has animated in, and holds its last frame until the next scene
   // has dissolved over it (the stage starts the next scene 0.5 s before its start).

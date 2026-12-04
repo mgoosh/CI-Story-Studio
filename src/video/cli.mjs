@@ -2,16 +2,19 @@
 // Standalone video build.
 //   node src/video/cli.mjs <story.yaml> --tier internal|external --out <dir> [--shots-only] [--no-asr]
 //   Other flags: --version v1, --work <dir>, --no-clean, --no-captions, --no-shots,
-//   --test-clip (QA: synthesizes an interview clip that carries the opening quote and cuts it in).
+//   --test-clip (QA: synthesizes an interview clip that carries the opening quote and cuts it in),
+//   --test-presenter[=audio] (QA: a TTS voice reads the camera script, plus a planted line that must not reach the
+//   external cut, over a test pattern; the take becomes the presenter for this build only).
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { loadStory, viewFor } from '../lib/spec.mjs'
 import { deliverableName, workDir as workDirFor } from '../lib/paths.mjs'
+import { cameraBeats } from './camera-script.mjs'
 import { build } from './index.mjs'
-import { makeTestClip, withTestClip } from './testclip.mjs'
+import { makePresenterTake, makeTestClip, plantedLine, withPresenter, withTestClip } from './testclip.mjs'
 
-const USAGE = 'usage: node src/video/cli.mjs <story.yaml> --tier internal|external --out <dir> [--shots-only] [--no-asr] [--test-clip]'
+const USAGE = 'usage: node src/video/cli.mjs <story.yaml> --tier internal|external --out <dir> [--shots-only] [--no-asr] [--test-clip] [--test-presenter[=audio]]'
 
 function parse(argv) {
   const a = { _: [] }
@@ -33,14 +36,25 @@ export async function main(argv = process.argv.slice(2)) {
   }
   const tier = a.tier ?? 'internal'
   const version = a.version ?? 'v1'
-  const view = viewFor(loadStory(file), tier)
-  const work = a.work ? resolve(a.work) : workDirFor(view.slug, `video-${tier}${a['test-clip'] ? '-clip' : ''}`)
+  const loaded = loadStory(file)
+  const view = viewFor(loaded, tier)
+  const presenterTest = a['test-presenter'] ? (a['test-presenter'] === 'audio' ? 'audio' : 'video') : null
+  const work = a.work ? resolve(a.work) : workDirFor(view.slug, `video-${tier}${a['test-clip'] ? '-clip' : ''}${presenterTest ? `-presenter-${presenterTest}` : ''}`)
   const out = a.out ? resolve(a.out) : join(work, 'out')
   mkdirSync(work, { recursive: true })
   if (a['test-clip']) {
     const q = view.quotes.opening
     if (!q) throw new Error('--test-clip needs an opening quote in this tier')
     withTestClip(view, await makeTestClip(work, q.text))
+  }
+  if (presenterTest) {
+    // One take for both tiers, in the external wording, like a real recording.
+    const views = { internal: viewFor(loaded, 'internal'), external: viewFor(loaded, 'external') }
+    const dir = workDirFor(view.slug, `presenter-take-${presenterTest}`)
+    const take = await makePresenterTake(dir, cameraBeats(views.external), { planted: plantedLine(views), audioOnly: presenterTest === 'audio' })
+    const person = (loaded.spec.contacts ?? [])[0] ?? null
+    withPresenter(view, take, { name: person?.name ?? null, role: person?.role ?? 'Continuous Improvement' })
+    console.log(`presenter take: ${take.path} (${take.duration.toFixed(1)}s)`)
   }
   const name = deliverableName(view.title, 'Video', tier, version)
   const t0 = performance.now()

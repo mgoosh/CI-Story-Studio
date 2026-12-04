@@ -1,0 +1,331 @@
+// Beats: the video's single-focus screens. A scene plays as a sequence of beats keyed to its narration (a statement,
+// a stat card, a method step, one unlock, a hero metric, a quote sentence, a real artifact), each starting on a caption
+// phrase and replacing the last, so the picture changes with what is being said. The planner is pure: it places beats
+// on the phrases (slots) of a scene's lines from estimated phrase durations, or measured ones for a presenter's take.
+import { SCREEN_WORDS, screenWords } from '../lib/lint.mjs'
+import { numberTokens, squash } from '../lib/text.mjs'
+
+export { SCREEN_WORDS, screenWords }
+
+// Seconds (estimated) a beat should hold at most before the planner looks for another, and at least.
+export const HOLD = { max: 4.4, min: 1.6 }
+
+// Fixed on-screen labels (no numbers, so they never trip number tracing).
+export const LABEL = {
+  lesson: 'The CI lesson',
+  artifact: 'From the work',
+  externalSource: 'Source: Microsoft internal data',
+  quote: 'In their words',
+  ownWords: 'In their own words',
+}
+
+// ---------- text similarity ----------
+
+const STOP = new Set(`a an the of to in on at for by with and or but from as is are was were be been being it its this that these those
+their there our we they you your i me my he she his her them us than then so because which who whom what when where how into over under
+after before during through across per each every all any some no not now more most less only also just very can could would should will
+may might do does did done has have had here up out about one once own same such both either`.split(/\s+/))
+
+function stem(w) {
+  if (/\d/.test(w)) return w
+  let s = w
+  if (s.length > 5 && s.endsWith('ies')) return `${s.slice(0, -3)}y`
+  if (s.length > 5 && s.endsWith('ing')) s = s.slice(0, -3)
+  else if (s.length > 4 && s.endsWith('ed')) s = s.slice(0, -2)
+  else if (s.length > 4 && /(ss|x|ch|sh)es$/.test(s)) return s.slice(0, -2)
+  else if (s.length > 3 && s.endsWith('s') && !s.endsWith('ss')) return s.slice(0, -1)
+  if (s !== w && /([b-df-hj-np-tv-z])\1$/.test(s) && !/(ll|ss|ff|zz)$/.test(s)) s = s.slice(0, -1)
+  return s
+}
+
+/** Content words of a text, lowercased and lightly stemmed; numbers normalized ("68%" and "68" match). */
+export function keyWords(text) {
+  const out = []
+  for (const raw of squash(text).toLowerCase().replace(/[\u2018\u2019']/g, '').split(/[^a-z0-9%$.~+]+/)) {
+    const w = raw.replace(/^[.~+$]+|[.%+]+$/g, '')
+    if (!w || STOP.has(w)) continue
+    out.push(/\d/.test(w) ? (numberTokens(w)[0]?.norm ?? w) : stem(w))
+  }
+  return out
+}
+
+/** Share of `item`'s content words that `text` also has (0 to 1). */
+export function coverage(item, text) {
+  const a = new Set(keyWords(item))
+  if (!a.size) return 0
+  const b = new Set(keyWords(text))
+  let n = 0
+  for (const w of a) if (b.has(w)) n++
+  return n / a.size
+}
+
+/** Symmetric similarity of two texts (Dice coefficient over content words, 0 to 1). */
+export function similarity(x, y) {
+  const a = new Set(keyWords(x))
+  const b = new Set(keyWords(y))
+  if (!a.size || !b.size) return 0
+  let n = 0
+  for (const w of a) if (b.has(w)) n++
+  return (2 * n) / (a.size + b.size)
+}
+
+// ---------- on-screen forms ----------
+
+export function splitSentences(text) {
+  return squash(text).split(/(?<=[.!?]["\u201D)]?)\s+(?=["\u201C(]?[A-Z0-9])/).filter(Boolean)
+}
+
+const CONJ = /^(and|but|so|then|because|which|while|where|when|until|since|although|whereas|unless|or)$/i
+// A screen block does not end on a function word or a bare auxiliary ("...legacy process is").
+const WEAK_END = /^(a|an|the|of|in|on|at|to|for|by|with|and|or|but|from|as|its|their|our|this|that|these|those|every|each|no|more|than|up|is|are|was|were|be|been|will|would|can|could|should|has|have|had|do|does|did|not)$/i
+function breakCost(w, next) {
+  let c = /[.!?]["\u201D)]?$/.test(w) ? 0 : /[;:]$/.test(w) ? 0.6 : /,$/.test(w) ? 1 : CONJ.test(next) ? 2.4 : 5
+  if (WEAK_END.test(w.replace(/[^A-Za-z]/g, ''))) c += 4
+  return c
+}
+function splitLong(s, max) {
+  const w = s.split(' ')
+  if (screenWords(s) <= max || w.length < 4) return [s]
+  let best = null
+  for (let i = 2; i <= w.length - 2; i++) {
+    const a = screenWords(w.slice(0, i).join(' '))
+    const b = screenWords(w.slice(i).join(' '))
+    const cost = breakCost(w[i - 1], w[i]) + (3 * Math.abs(a - b)) / (a + b)
+    if (!best || cost < best.cost) best = { cost, i }
+  }
+  return [...splitLong(w.slice(0, best.i).join(' '), max), ...splitLong(w.slice(best.i).join(' '), max)]
+}
+
+/** Text as on-screen blocks of at most `max` words: sentence by sentence, long sentences split at a clause. Joins back with spaces. */
+export function screenParts(text, max = SCREEN_WORDS) {
+  return splitSentences(text).flatMap((s) => splitLong(s, max))
+}
+
+const STRONG_CUT = /^(before|after|during|since|when|while|because|which|that|who|where|compared|versus|vs|built|made|using|including|excluding|down|up|instead|rather)$/i
+const SOFT_CUT = /^(in|for|with|by|at|on|over|under|to|of|into|from|across|within|through|per|between)$/i
+
+/** A metric label cut to `max` words for a stat card: drop a trailing modifier, or a proper-noun phrase, keeping it readable. */
+export function shortLabel(label, max = 8) {
+  const text = squash(label)
+  const w = text.split(' ')
+  if (w.length <= max) return text
+  const tidy = (ws) => {
+    const out = [...ws]
+    while (out.length > 3 && WEAK_END.test(out.at(-1).replace(/[^A-Za-z]/g, ''))) out.pop()
+    return out.join(' ').replace(/[,;:]+$/, '')
+  }
+  for (let k = Math.min(max, w.length - 1); k >= 3; k--) if (STRONG_CUT.test(w[k])) return tidy(w.slice(0, k))
+  // "of agents created in Copilot Studio were never published": drop the place phrase.
+  for (let i = 1; i < w.length - 1; i++) {
+    if (!SOFT_CUT.test(w[i]) || !/^[A-Z]/.test(w[i + 1])) continue
+    let j = i + 1
+    while (j < w.length && /^[A-Z]/.test(w[j])) j++
+    const rest = [...w.slice(0, i), ...w.slice(j)]
+    if (rest.length <= max && rest.length >= 3) return tidy(rest)
+  }
+  for (let k = Math.min(max, w.length - 1); k >= 4; k--) if (SOFT_CUT.test(w[k])) return tidy(w.slice(0, k))
+  return tidy(w.slice(0, max))
+}
+
+const ICON_WORDS = [
+  [/\b(wait\w*|queues?|weeks?|days?|months?|slow\w*|delay\w*|time)\b/i, 'clock'],
+  [/\b(errors?|broke|broken|gave up|stranded|escalations?|blocked|blockers?|fail\w*|risk\w*|unused|never)\b/i, 'alert'],
+  [/\b(agents?|AI|copilot|automat\w*)\b/i, 'sparkle'],
+  [/\b(documents?|polic(y|ies)|rules?|forms?|approvals?|reviews?|consent)\b/i, 'doc'],
+  [/\b(teams?|people|partners?|makers?|employees?|owners?|colleagues?|leaders?)\b/i, 'people'],
+  [/\b(maps?|mapped|flow|handoffs?|steps?|process\w*|intake|path)\b/i, 'flow'],
+  [/\b(growth|grow\w*|scale\w*|volume|more|faster|share\w*)\b/i, 'chart'],
+  [/\b(checks?|checked|validat\w*|safe\w*)\b/i, 'check'],
+]
+/** An icon for a statement: the subject that comes first in the text. */
+export function iconFor(text, fallback = 'check') {
+  let best = null
+  for (const [re, name] of ICON_WORDS) {
+    const m = String(text).match(re)
+    if (m && (!best || m.index < best.at)) best = { at: m.index, name }
+  }
+  return best?.name ?? fallback
+}
+
+// ---------- planner ----------
+
+/** Caption-phrase slots of a scene's lines with estimated start offsets: [{ li, ci, t, d, text, lineStart }]. */
+export function slotsOf(lines, dur, gap = 0.32) {
+  const slots = []
+  let t = 0
+  lines.forEach((l, li) => {
+    t += l.pre ?? 0
+    l.chunks.forEach((c, ci) => {
+      const d = l.chunkDurs?.[ci] ?? dur(c)
+      slots.push({ li, ci, t, d, text: c, line: l.text, lineStart: ci === 0 })
+      t += d
+    })
+    t += (l.post ?? 0) + gap
+  })
+  return { slots, end: Math.max(0, t - gap) }
+}
+
+const norm = (s) => squash(s).toLowerCase()
+const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+/**
+ * Place a scene's beats on its caption phrases.
+ * items: { byItem: [beat] (a line with `item` i shows byItem[i]), anchored: [{ beat, needle } | { beat, cue }],
+ *          methods: [{ beat, keys }], pool: [statement beats, in order], artifacts: [beat], fill: true }
+ * Returns { beats: [{ ...beat, li, ci }] in time order, unplaced: [beat] }.
+ */
+export function planBeats(lines, items, { dur, gap = 0.32, hold = HOLD } = {}) {
+  const { slots, end } = slotsOf(lines, dur, gap)
+  const taken = new Array(slots.length).fill(null)
+  const usedItems = new Set()
+  const shown = new Set()
+  const unplaced = []
+  const free = (k) => k >= 0 && k < slots.length && !taken[k]
+  const slotAt = (li, ci) => slots.findIndex((s) => s.li === li && s.ci === ci)
+  const nextFree = (k, li = null) => {
+    for (let j = Math.max(0, k); j < slots.length; j++) if (free(j) && (li == null || slots[j].li === li)) return j
+    return -1
+  }
+  const put = (k, beat) => {
+    if (!free(k)) return false
+    taken[k] = beat
+    if (beat.item != null) usedItems.add(`${beat.type}:${beat.item}`)
+    if (beat.text) shown.add(norm(beat.text))
+    return true
+  }
+  const isUsed = (b) => (b.item != null && usedItems.has(`${b.type}:${b.item}`)) || (b.text && shown.has(norm(b.text)))
+
+  // 1. A line that narrates one item (a point, an unlock, a CI pillar) shows that item.
+  lines.forEach((l, li) => {
+    const b = l.item != null ? items.byItem?.[l.item] : null
+    if (b && !isUsed(b)) put(nextFree(slotAt(li, 0), li), b)
+  })
+
+  // 2. Beats anchored to a number or a named cue appear on the phrase that says it.
+  let from = 0
+  for (const a of items.anchored ?? []) {
+    let k = -1
+    if (a.cue) {
+      const li = lines.findIndex((l) => l.cues?.[a.cue] != null)
+      if (li >= 0) k = slotAt(li, lines[li].cues[a.cue])
+    } else if (a.needle) k = slots.findIndex((s, j) => j >= from && s.text.includes(a.needle))
+    if (k < 0) { unplaced.push(a.beat); continue }
+    const at = free(k) ? k : nextFree(k, slots[k].li)
+    if (at >= 0 && put(at, a.beat)) from = at + 1
+    else unplaced.push(a.beat)
+  }
+
+  // 3. Method steps follow the narration's mention of each method, in order.
+  if (items.methods?.length) {
+    const placed = []
+    let after = 0
+    items.methods.forEach((m, i) => {
+      const re = m.keys.length ? new RegExp(`\\b(${m.keys.map(escapeRe).join('|')})`, 'i') : null
+      const k = re ? slots.findIndex((s, j) => j >= after && free(j) && re.test(s.text)) : -1
+      placed[i] = k >= 0 && put(k, m.beat) ? k : null
+      if (placed[i] != null) after = placed[i] + 1
+    })
+    items.methods.forEach((m, i) => {
+      if (placed[i] != null) return
+      const lo = (placed.slice(0, i).filter((x) => x != null).at(-1) ?? -1) + 1
+      const hi = placed.slice(i + 1).find((x) => x != null) ?? slots.length
+      const cands = []
+      for (let j = lo; j < hi; j++) if (free(j)) cands.push(j)
+      if (!cands.length) { unplaced.push(m.beat); return }
+      const want = lo === 0 && i === 0 ? 0 : (slots[Math.max(0, lo - 1)].t + (hi < slots.length ? slots[hi].t : end)) / 2
+      cands.sort((x, y) => Math.abs(slots[x].t - want) - Math.abs(slots[y].t - want))
+      placed[i] = cands[0]
+      put(cands[0], m.beat)
+    })
+    // The path opens on the first step.
+    if (placed[0] != null && placed[0] > 0 && free(0) && slots[placed[0]].li === 0) {
+      taken[0] = taken[placed[0]]
+      taken[placed[0]] = null
+    }
+  }
+
+  // 4. Statements go where the narration covers them best: on a phrase that shares their words, or at the start of a
+  //    line that covers most of them.
+  const pool = (items.pool ?? []).filter((b) => !isUsed(b))
+  const pairs = []
+  pool.forEach((b, i) => slots.forEach((s, k) => {
+    const cc = coverage(b.text, s.text)
+    const lc = coverage(b.text, s.line)
+    if (cc < 0.25 && !(s.lineStart && lc >= 0.6)) return
+    pairs.push({ i, k, score: 0.6 * cc + 0.4 * lc + (s.lineStart ? 0.02 : 0) })
+  }))
+  pairs.sort((a, b) => b.score - a.score)
+  for (const p of pairs) if (!isUsed(pool[p.i]) && free(p.k)) put(p.k, pool[p.i])
+  const nextPool = () => pool.find((b) => !isUsed(b)) ?? null
+
+  // 5. The scene opens on a beat: the first one when it is only a short phrase away, else a statement the opening line
+  //    says, else the opening line's own words. An unrelated statement would contradict the narration.
+  const opening = () => {
+    const line = slots[0].line
+    const best = pool.filter((b) => !isUsed(b)).map((b) => ({ b, c: coverage(b.text, line) })).sort((x, y) => y.c - x.c)[0]
+    if (best && best.c >= 0.5) return best.b
+    const own = screenParts(line)[0]
+    return own && screenWords(own) >= 4 && !shown.has(norm(own)) ? { type: 'statement', text: own } : nextPool()
+  }
+  if (slots.length && free(0)) {
+    const first = taken.findIndex(Boolean)
+    const b = first > 0 && slots[first].t <= 2.2 ? null : opening()
+    if (b) put(0, b)
+    else if (first > 0) { taken[0] = taken[first]; taken[first] = null }
+  }
+
+  // 6. Real artifacts follow the scene's first statement.
+  for (const a of items.artifacts ?? []) {
+    const order = taken.map((b, k) => (b ? k : -1)).filter((k) => k >= 0)
+    const anchor = order.find((k) => taken[k].type === 'statement') ?? order[0] ?? -1
+    const nextBeat = order.find((k) => k > anchor) ?? slots.length
+    let k = -1
+    for (let j = anchor + 1; j < nextBeat; j++) if (free(j) && slots[j].t - (anchor >= 0 ? slots[anchor].t : 0) >= hold.min) { k = j; break }
+    if (k < 0) k = nextFree(anchor + 1)
+    if (k < 0 || !put(k, a)) unplaced.push(a)
+  }
+
+  // 7. Long holds take the next statement, a short narration sentence of their own, or the screen part of a long
+  //    sentence that starts on the phrase being said, unless it is a lead-in clause ending in a comma (as a card:
+  //    "Either a product gap or a legacy policy...").
+  const partAt = (k) => {
+    const s = slots[k]
+    const from = s.line.indexOf(s.text)
+    if (from < 0) return null
+    let at = 0
+    for (const p of screenParts(s.line)) {
+      const pos = s.line.indexOf(p, at)
+      if (pos < 0) continue
+      at = pos + p.length
+      if (pos !== from || /[,;:]$/.test(p)) continue
+      const card = p.charAt(0).toUpperCase() + p.slice(1)
+      return screenWords(card) >= 4 && !CONJ.test(p.split(' ')[0]) && !shown.has(norm(card)) ? card : null
+    }
+    return null
+  }
+  if (items.fill !== false) {
+    for (let guard = 0; guard < 40; guard++) {
+      const order = taken.map((b, k) => (b ? k : -1)).filter((k) => k >= 0)
+      let did = false
+      for (let j = 0; j < order.length && !did; j++) {
+        const a = slots[order[j]].t
+        const z = j + 1 < order.length ? slots[order[j + 1]].t : end
+        if (z - a <= hold.max) continue
+        const mid = (a + z) / 2
+        const cands = slots.map((s, k) => ({ s, k })).filter(({ s, k }) => free(k) && s.t - a >= hold.min && z - s.t >= hold.min)
+          .sort((x, y) => Math.abs(x.s.t - mid) - Math.abs(y.s.t - mid))
+        if (!cands.length) continue
+        const b = nextPool()
+        if (b) { did = put(cands[0].k, b); continue }
+        const short = cands.find(({ s }) => s.lineStart && screenWords(lines[s.li].text) <= SCREEN_WORDS && !shown.has(norm(lines[s.li].text)))
+        if (short) { did = put(short.k, { type: 'statement', text: lines[short.s.li].text }); continue }
+        const part = cands.map(({ k }) => ({ k, text: partAt(k) })).find((x) => x.text)
+        if (part) did = put(part.k, { type: 'statement', text: part.text })
+      }
+      if (!did) break
+    }
+  }
+
+  const beats = taken.map((b, k) => (b ? { ...b, li: slots[k].li, ci: slots[k].ci, at: Math.round(slots[k].t * 100) / 100 } : null)).filter(Boolean)
+  return { beats, unplaced, end }
+}

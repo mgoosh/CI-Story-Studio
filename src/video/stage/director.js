@@ -1,7 +1,9 @@
 // Stage director. Every visual is a pure function of time t (seconds): frame(t) sets every style from t alone, so
 // frames render deterministically, stills can jump straight to any time, and a crashed render resumes at any frame.
-// Scenes, text and timing come from /timeline.json (the script plus narration timing). Layout is measured and
-// auto-fitted once after the fonts load; nothing visible is hard-coded here (all strings come from the timeline).
+// Scenes, beats, text and timing come from /timeline.json. A scene plays as single-focus beats, each starting on its
+// narration cue and replacing the last; a small chapter label and a progress bar stand in for big scene headings.
+// Layout is measured and auto-fitted once after the fonts load; nothing visible is hard-coded here (all strings come
+// from the timeline).
 ;(() => {
   const $ = (s, r = document) => r.querySelector(s)
   const $$ = (s, r = document) => [...r.querySelectorAll(s)]
@@ -15,7 +17,9 @@
   const warnings = []
   let captionsOn = new URLSearchParams(location.search).get('captions') !== '0'
   const LEAD = 0.5
+  const FADE = 0.28
   const SAFE_BOTTOM = 905
+  let SCREEN_WORDS = 14
 
   // ---------- DOM helpers ----------
   function el(tag, cls, parent, text) {
@@ -25,10 +29,12 @@
     if (parent) parent.appendChild(e)
     return e
   }
-  // A text element whose string is reported to the vetting step (data-w names where it appears).
-  const tx = (tag, cls, parent, text, where) => {
+  // A text element whose string is reported to the vetting step (data-w names where it appears). A block is content
+  // the viewer reads as one idea, so it is held to the on-screen word limit.
+  const tx = (tag, cls, parent, text, where, block = false) => {
     const e = el(tag, cls, parent, text)
     e.dataset.w = where
+    if (block) e.dataset.block = '1'
     return e
   }
   const ICON = {
@@ -48,10 +54,13 @@
     pencil: '<path d="M8 40l3.5-11L31 9.5a4 4 0 0 1 5.7 0l1.8 1.8a4 4 0 0 1 0 5.7L19 36.5z"/><path d="M27.5 13 35 20.5"/>',
     key: '<circle cx="15" cy="31" r="8"/><path d="M20.7 25.3 38 8M31 15l5 5M26.5 19.5l4 4"/>',
     check: '<circle cx="24" cy="24" r="18"/><path d="M16 24.5l5.5 5.5L32 19"/>',
+    clock: '<circle cx="24" cy="24" r="18"/><path d="M24 13v11l7.5 5"/>',
+    alert: '<path d="M24 5 44 41H4z"/><path d="M24 19v10M24 34.5v.5"/>',
+    mic: '<rect x="17" y="4" width="14" height="24" rx="7"/><path d="M10 22a14 14 0 0 0 28 0M24 36v8M16 44h16"/>',
   }
   const METHOD_ICON = { gemba: 'eye', vsm: 'flow', bowler: 'target', kaizen: 'cycle', 'problem-solving': 'search', 'impact-effort': 'matrix', experiment: 'flask', sustainment: 'shield', 'ai-prototyping': 'sparkle' }
   const UNLOCK_ICON = { ai: 'sparkle', agent: 'sparkle', process: 'flow', policy: 'doc', tool: 'wrench', data: 'chart', people: 'people' }
-  // Repeated kinds take the next unused alternate so every card has its own icon.
+  // Repeated kinds take the next unused alternate so every unlock has its own icon.
   const UNLOCK_ALT = { doc: ['key', 'shield', 'people'], sparkle: ['wrench', 'chart'], flow: ['matrix', 'cycle'], wrench: ['sparkle', 'flow'], chart: ['target', 'search'], people: ['check', 'key'], key: ['shield', 'check'] }
   const PILLAR_ICON = { ambition: 'target', visible: 'eye', design: 'pencil', learn: 'cycle' }
   const icon = (name, grad = false) => `<svg class="ico${grad ? ' grad' : ''}" viewBox="0 0 48 48">${ICON[name] ?? ICON.check}</svg>`
@@ -78,12 +87,6 @@
     e.style.opacity = p > 0 ? '1' : '0'
     e.style.transform = `scaleX(${p.toFixed(4)})`
   }
-  // Reveal times for n items: start at a, `gap` apart, compressed so the last one lands by `by`.
-  function spread(n, a, gap, by) {
-    if (n <= 1) return [a]
-    const g = Math.max(0.35, Math.min(gap, (by - a) / (n - 1)))
-    return Array.from({ length: n }, (_, i) => a + i * g)
-  }
 
   // ---------- layout fitting (runs once) ----------
   function fitSize(apply, lo, hi, ok) {
@@ -100,10 +103,8 @@
     return best
   }
   const fontOf = (e) => (v) => { e.style.fontSize = `${v}px` }
-  const varOf = (e, name = '--fs') => (v) => e.style.setProperty(name, String(v))
   const noOverflow = (e) => e.scrollHeight <= e.clientHeight + 1 && e.scrollWidth <= e.clientWidth + 1
   const rectOf = (e) => e.getBoundingClientRect()
-  // Shrink a wrapped text block to its longest line so a gradient fill spans the words, not empty space.
   function shrinkWrap(e) {
     const r = document.createRange()
     r.selectNodeContents(e)
@@ -113,425 +114,543 @@
     e.style.width = `${Math.ceil(Math.max(...rects.map((x) => x.right)) - left + 2)}px`
   }
   function warnIf(cond, msg) { if (cond) warnings.push(msg) }
+  // The half of the frame a split layout leaves for the graphic (the presenter takes the other half).
+  const half = (layout) => (layout === 'split-L' ? { x: 960 } : layout === 'split-R' ? { x: 120 } : null)
+  // Width of the text itself (not its box).
+  function rangeWidth(e) {
+    const r = document.createRange()
+    r.selectNodeContents(e)
+    const rects = [...r.getClientRects()]
+    return rects.length ? Math.max(...rects.map((x) => x.right)) - Math.min(...rects.map((x) => x.left)) : 0
+  }
+  // Fit one text box between font sizes and warn when even the smallest overflows.
+  function fitText(e, lo, hi, what, ok = () => noOverflow(e)) {
+    if (!e) return
+    fitSize(fontOf(e), lo, hi, ok)
+    warnIf(!ok(), `${what} overflows`)
+  }
 
   // ---------- timeline ----------
   let TL = null
+  let CHAPTERS = []
   const SC = []
   const cue = (S, name, fallback) => (S.cues && S.cues[name] != null ? S.cues[name] : fallback)
   const narrEnd = (S) => (S.lines.length ? S.lines.at(-1).end : S.end - 0.8)
 
-  // ---------- scene builders: each returns { root, anim(t), fit() } ----------
+  // Counting figures: "68%" counts up from 0; small or non-numeric displays just appear.
+  function counterOf(display) {
+    const m = String(display).match(/^([^\d]*?)(\d[\d,]*)(\.\d+)?(.*)$/)
+    if (!m) return null
+    const value = Number(`${m[2].replace(/,/g, '')}${m[3] ?? ''}`)
+    if (!(value >= 10)) return null
+    const dec = m[3] ? m[3].length - 1 : 0
+    const comma = m[2].includes(',')
+    return (p) => {
+      const v = value * p
+      let s = dec ? v.toFixed(dec) : String(Math.round(v))
+      if (comma) s = s.replace(/\B(?=(\d{3})+(?!\d))/g, ',')
+      return `${m[1]}${s}${m[4]}`
+    }
+  }
+
+  // ---------- chapter label and progress ----------
+  function chapterBar(root, S) {
+    if (!S.data?.chapter) return null
+    const box = el('div', 'chap', root)
+    tx('div', 'chap-label', box, S.data.chapter, `screen.${S.id}.chapter`)
+    const bar = el('div', 'chap-bar', box)
+    const segs = CHAPTERS.map((c) => {
+      const s = el('i', c.id === S.id ? 'on' : '', bar)
+      return { c, fill: el('b', '', s) }
+    })
+    return {
+      fit() { fitText(box.firstChild, 16, 24, `${S.id}: chapter label`, () => box.firstChild.scrollWidth <= 900) },
+      anim(t) {
+        fadeUp(box, t, S.w0 + 0.15, { y: -10, d: 0.45 })
+        for (const { c, fill } of segs) fill.style.transform = `scaleX(${clamp((t - c.start) / Math.max(0.1, c.end - c.start)).toFixed(4)})`
+      },
+    }
+  }
+
+  // ---------- beats: each returns { el, fit(), anim(t, t0, t1) } ----------
+  const BEAT = {}
+  const W = (S, i, k) => `screen.${S.id}.beats[${i}].${k}`
+
+  BEAT.statement = (b, S, c) => {
+    const e = el('div', `beat st ${c.side}${b.variant === 'question' ? ' q' : ''}`)
+    const disc = el('div', 'st-disc', e)
+    disc.innerHTML = icon(b.icon ?? 'check')
+    const text = tx('div', 'st-text display', e, b.text, W(S, c.i, 'text'), true)
+    return {
+      el: e,
+      fit() { fitText(text, 44, 84, `${S.id}: statement`) },
+      anim(t, t0) {
+        pop(disc, t, t0 + 0.02, { d: 0.55, s0: 0.72 })
+        fadeUp(text, t, t0 + 0.08, { y: 0, x: c.side === 'L' ? -40 : 40, d: 0.5 })
+      },
+    }
+  }
+
+  // A figure on a large panel: it opens full width with the number big, then settles to one side as the label and
+  // source appear (a long hold), and consecutive figures alternate sides. Challenge stats are slate, results gradient.
+  function figureBeat(b, S, c, { counter = false, cls = 'stat' } = {}) {
+    const e = el('div', `beat fig ${cls} ${c.side}`)
+    const panel = el('div', 'fig-panel', e)
+    const num = tx('div', 'fv display', e, b.display, W(S, c.i, 'display'))
+    const col = el('div', 'fig-col', e)
+    const label = b.label ? tx('div', 'fl display', col, b.label, W(S, c.i, 'label'), true) : null
+    const src = b.source ? tx('div', 'fs', e, b.source, W(S, c.i, 'source')) : null
+    const count = counter ? counterOf(b.display) : null
+    const hf = half(c.layout)
+    const P = hf ? { top: 150, h: 440, w: 840, full: 840, x: hf.x } : { top: 150, h: 740, w: 820, full: 1680, x: c.side === 'L' ? 120 : 980 }
+    if (hf) { Object.assign(col.style, { left: `${hf.x}px`, top: '610px', height: '190px', width: '840px' }); if (src) Object.assign(src.style, { left: `${hf.x}px`, top: '812px', width: '840px' }) }
+    let nw = 1
+    let nh = 1
+    return {
+      el: e,
+      fit() {
+        fitSize(fontOf(num), 110, 280, () => num.scrollWidth <= num.clientWidth + 1 && rangeWidth(num) <= P.w - 120)
+        nw = rangeWidth(num)
+        nh = num.offsetHeight
+        if (label) fitText(label, 34, 60, `${S.id}: figure label`, () => col.scrollHeight <= col.clientHeight + 1 && label.scrollWidth <= label.clientWidth + 1)
+        if (src) fitText(src, 16, 22, `${S.id}: source line`, () => src.scrollHeight <= src.clientHeight + 1 && src.scrollWidth <= src.clientWidth + 1)
+      },
+      anim(t, t0, t1) {
+        const long = !hf && t1 - t0 >= 3.4
+        const tp = long ? t0 + 1.15 : t0 - 1
+        const p = long ? ease(prog(t, tp, 0.55)) : 1
+        const left = lerp(hf ? P.x : 120, P.x, p)
+        const width = lerp(P.full, P.w, p)
+        panel.style.left = `${left.toFixed(2)}px`
+        panel.style.width = `${width.toFixed(2)}px`
+        panel.style.opacity = easeOut(prog(t, t0, 0.22)).toFixed(4)
+        const s = lerp(Math.min(1.35, (P.full - 260) / nw), 1, p)
+        num.style.left = `${(left + width / 2 - 840).toFixed(2)}px`
+        num.style.top = `${(P.top + P.h / 2 - nh / 2).toFixed(2)}px`
+        num.style.transform = `scale(${(s * lerp(0.86, 1, easeOut(prog(t, t0, 0.4)))).toFixed(4)})`
+        num.style.opacity = easeOut(prog(t, t0 + 0.04, 0.3)).toFixed(4)
+        if (count) num.textContent = count(easeOut(prog(t, t0 + 0.05, long ? 1.05 : 0.8)))
+        fadeUp(label, t, tp + 0.25, { y: 22, d: 0.5 })
+        fadeUp(src, t, tp + 0.45, { y: 0, d: 0.5 })
+      },
+    }
+  }
+  BEAT.stat = (b, S, c) => figureBeat(b, S, c, { cls: 'stat' })
+  BEAT.metric = (b, S, c) => figureBeat(b, S, c, { counter: true, cls: 'metric' })
+
+  BEAT.method = (b, S, c) => {
+    const ms = S.data.methods ?? []
+    const n = ms.length
+    const e = el('div', 'beat mt')
+    const hf = half(c.layout)
+    const xs = ms.map((_, j) => (hf ? hf.x + 420 : n === 1 ? 960 : 300 + (j * 1320) / (n - 1)))
+    if (hf) e.classList.add('solo')
+    const path = el('div', 'mt-path', e)
+    Object.assign(path.style, { left: `${xs[0]}px`, width: `${Math.max(0, xs[n - 1] - xs[0])}px` })
+    const done = el('div', 'mt-done', e)
+    Object.assign(done.style, { left: `${xs[0]}px`, width: `${Math.max(0, xs[b.index] - xs[0])}px` })
+    const badges = ms.map((m, j) => {
+      const d = el('div', `mt-badge ${j < b.index ? 'done' : j === b.index ? 'on' : 'next'}`, e)
+      d.style.left = `${xs[j]}px`
+      d.innerHTML = icon(METHOD_ICON[m.key] ?? 'check')
+      return d
+    })
+    const m = ms[b.index] ?? {}
+    const card = el('div', 'mt-card', e)
+    const name = tx('div', 'mt-name display', card, m.name, `screen.${S.id}.methods[${b.index}].name`)
+    const text = m.text ? tx('div', 'mt-text', card, m.text, `screen.${S.id}.methods[${b.index}].text`, true) : null
+    return {
+      el: e,
+      fit() {
+        // The callout sits under the active step and points at it.
+        const left = hf ? hf.x + 40 : clamp(xs[b.index] - 380, 120, 1800 - 760)
+        card.style.left = `${left}px`
+        card.style.setProperty('--nx', `${xs[b.index] - left}px`)
+        fitText(name, 40, 60, `${S.id}: method name`, () => card.scrollHeight <= card.clientHeight + 1 && name.scrollWidth <= name.clientWidth + 1)
+        if (text) fitText(text, 26, 38, `${S.id}: method text`, () => card.scrollHeight <= card.clientHeight + 1)
+      },
+      anim(t, t0) {
+        sweep(done, t, t0 - 0.2, 0.01)
+        pop(badges[b.index], t, t0 + 0.02, { d: 0.6, s0: 0.62 })
+        fadeUp(card, t, t0 + 0.06, { y: 26, d: 0.45 })
+        fadeUp(text, t, t0 + 0.3, { y: 14, d: 0.45 })
+      },
+    }
+  }
+
+  // Icon-led beats with a long hold open centered (the icon and the title), then settle: the icon to its side and the
+  // details beside it, so the picture changes while the line plays.
+  function settle(t, t0, t1) {
+    const long = t1 - t0 >= 3.8
+    const tp = long ? t0 + 1.3 : t0 - 1
+    return { tp, p: long ? ease(prog(t, tp, 0.6)) : 1 }
+  }
+  function iconMotion(node, t, t0, p, from, to) {
+    const k = easeBack(prog(t, t0 + 0.02, 0.6))
+    node.style.left = `${lerp(from.x, to.x, p).toFixed(2)}px`
+    node.style.top = `${lerp(from.y, to.y, p).toFixed(2)}px`
+    node.style.transform = `scale(${(lerp(from.s, 1, p) * lerp(0.65, 1, k)).toFixed(4)})`
+    node.style.opacity = easeOut(clamp(prog(t, t0, 0.6) * 1.8)).toFixed(4)
+  }
+
+  const usedUnlockIcons = new Map()
+  BEAT.unlock = (b, S, c) => {
+    const e = el('div', `beat ul ${c.side}`)
+    const used = usedUnlockIcons.get(S.id) ?? new Set()
+    usedUnlockIcons.set(S.id, used)
+    const base = UNLOCK_ICON[b.kind] ?? 'key'
+    const name = [base, ...(UNLOCK_ALT[base] ?? [])].find((k) => !used.has(k)) ?? base
+    used.add(name)
+    const tile = el('div', 'ul-tile', e)
+    tile.innerHTML = icon(name)
+    const ctitle = tx('div', 'ul-ctitle display', e, b.title, W(S, c.i, 'title'))
+    const body = el('div', 'ul-body', e)
+    const title = tx('div', 'ul-title display', body, b.title, W(S, c.i, 'title'))
+    const text = b.text ? tx('div', 'ul-text', body, b.text, W(S, c.i, 'text'), true) : null
+    const hf = half(c.layout)
+    const mid = hf ? { x: hf.x, y: 170, s: 1 } : { x: 800, y: 170, s: 1.1 }
+    const side = hf ? { x: hf.x, y: 170 } : { x: c.side === 'L' ? 120 : 1480, y: 340 }
+    return {
+      el: e,
+      fit() {
+        fitText(title, 44, 76, `${S.id}: unlock title`, () => title.scrollWidth <= title.clientWidth + 1 && title.scrollHeight <= 260)
+        fitText(ctitle, 44, 84, `${S.id}: unlock title`, () => ctitle.scrollWidth <= ctitle.clientWidth + 1 && ctitle.scrollHeight <= ctitle.clientHeight + 1)
+        if (text) fitText(text, 30, 48, `${S.id}: unlock text`, () => body.scrollHeight <= body.clientHeight + 1)
+      },
+      anim(t, t0, t1) {
+        const { tp, p } = hf ? { tp: t0 - 1, p: 1 } : settle(t, t0, t1)
+        iconMotion(tile, t, t0, p, mid, side)
+        ctitle.style.opacity = Math.min(easeOut(prog(t, t0 + 0.12, 0.4)), 1 - p).toFixed(4)
+        fadeUp(title, t, tp + 0.15, { y: 0, x: c.side === 'L' ? -36 : 36, d: 0.5 })
+        fadeUp(text, t, tp + 0.4, { y: 18, d: 0.5 })
+      },
+    }
+  }
+
+  BEAT.power = (b, S, c) => {
+    const e = el('div', `beat pw ${c.side}`)
+    const disc = el('div', 'pw-disc', e)
+    disc.innerHTML = icon(PILLAR_ICON[b.pillar] ?? 'check')
+    const clead = tx('div', 'pw-clead display', e, b.lead, W(S, c.i, 'lead'))
+    const body = el('div', 'pw-body', e)
+    const lead = tx('div', 'pw-lead display', body, b.lead, W(S, c.i, 'lead'), true)
+    const text = b.text ? tx('div', 'pw-text', body, b.text, W(S, c.i, 'text'), true) : null
+    const hf = half(c.layout)
+    const mid = hf ? { x: hf.x, y: 170, s: 1 } : { x: 790, y: 150, s: 1.05 }
+    const side = hf ? { x: hf.x, y: 170 } : { x: c.side === 'L' ? 120 : 1460, y: 370 }
+    return {
+      el: e,
+      fit() {
+        fitText(lead, 44, 76, `${S.id}: pillar lead`, () => lead.scrollWidth <= lead.clientWidth + 1 && lead.scrollHeight <= 280)
+        fitText(clead, 44, 84, `${S.id}: pillar lead`, () => clead.scrollWidth <= clead.clientWidth + 1 && clead.scrollHeight <= clead.clientHeight + 1)
+        if (text) fitText(text, 30, 48, `${S.id}: pillar text`, () => body.scrollHeight <= body.clientHeight + 1)
+      },
+      anim(t, t0, t1) {
+        const { tp, p } = hf ? { tp: t0 - 1, p: 1 } : settle(t, t0, t1)
+        iconMotion(disc, t, t0, p, mid, side)
+        clead.style.opacity = Math.min(easeOut(prog(t, t0 + 0.12, 0.4)), 1 - p).toFixed(4)
+        fadeUp(lead, t, tp + 0.15, { y: 0, x: c.side === 'L' ? -36 : 36, d: 0.5 })
+        fadeUp(text, t, tp + 0.4, { y: 18, d: 0.5 })
+      },
+    }
+  }
+
+  BEAT.speaker = (b, S, c) => {
+    const e = el('div', 'beat sp')
+    let photo = null
+    if (b.photo?.url) {
+      photo = el('div', 'sp-photo', e)
+      el('img', '', photo).src = b.photo.url
+    } else {
+      e.insertAdjacentHTML('beforeend', QUOTE_MARK)
+      photo = e.lastElementChild
+      photo.classList.add('sp-mark')
+    }
+    const body = el('div', 'sp-body', e)
+    const name = b.name || b.attribution ? tx('div', 'sp-name display', body, b.name ?? b.attribution, W(S, c.i, b.name ? 'name' : 'attribution')) : null
+    const role = b.name && b.role ? tx('div', 'sp-role', body, b.role, W(S, c.i, 'role')) : null
+    return {
+      el: e,
+      fit() { if (name) fitText(name, 40, 80, `${S.id}: speaker`, () => body.scrollHeight <= body.clientHeight + 1 && name.scrollWidth <= name.clientWidth + 1) },
+      anim(t, t0) {
+        pop(photo, t, t0 + 0.02, { d: 0.7, s0: 0.8 })
+        fadeUp(name, t, t0 + 0.15, { y: 0, x: 36, d: 0.5 })
+        fadeUp(role, t, t0 + 0.3, { y: 0, x: 36, d: 0.5 })
+      },
+    }
+  }
+
+  BEAT.quote = (b, S, c) => {
+    const e = el('div', `beat qt ${c.side}`)
+    e.insertAdjacentHTML('beforeend', QUOTE_MARK)
+    const mark = e.lastElementChild
+    const box = el('div', 'qt-box', e)
+    const text = tx('blockquote', 'qt-text display', box, b.text, W(S, c.i, 'text'), true)
+    const d = S.data
+    const who = d.name ? [d.name, d.role].filter(Boolean).join(', ') : d.attribution
+    const attr = who ? tx('div', 'qt-attr', e, who, W(S, c.i, 'attribution')) : null
+    return {
+      el: e,
+      fit() { fitText(text, 40, 72, `${S.id}: quote`, () => box.scrollHeight <= box.clientHeight + 1 && text.scrollWidth <= text.clientWidth + 1) },
+      anim(t, t0) {
+        fadeUp(mark, t, t0 + 0.02, { y: 16, d: 0.45 })
+        fadeUp(text, t, t0 + 0.08, { y: 20, d: 0.55 })
+        fadeUp(attr, t, t0 + 0.35, { y: 0, d: 0.5 })
+      },
+    }
+  }
+
+  BEAT.artifact = (b, S, c) => {
+    const e = el('div', 'beat af')
+    const frame = el('div', 'af-frame', e)
+    const img = el('img', '', frame)
+    img.src = b.media?.url ?? ''
+    const foot = el('div', 'af-foot', e)
+    const tag = tx('span', 'af-tag', foot, b.label, W(S, c.i, 'label'))
+    const cap = b.media?.caption ? tx('span', 'af-cap', foot, b.media.caption, W(S, c.i, 'media.caption')) : null
+    return {
+      el: e,
+      fit() { if (cap) fitText(cap, 18, 26, `${S.id}: artifact caption`, () => foot.scrollWidth <= foot.clientWidth + 1) },
+      anim(t, t0, t1) {
+        fadeUp(frame, t, t0, { y: 0, s0: 0.97, d: 0.45 })
+        // A slow push in toward the upper left, where slides carry their titles.
+        const p = ease(prog(t, t0, Math.max(2, t1 - t0 + 0.5)))
+        img.style.transform = `translate(${(18 * p).toFixed(2)}px, ${(10 * p).toFixed(2)}px) scale(${lerp(1, 1.07, p).toFixed(4)})`
+        fadeUp(tag, t, t0 + 0.25, { y: 10, d: 0.4 })
+        fadeUp(cap, t, t0 + 0.35, { y: 10, d: 0.4 })
+      },
+    }
+  }
+
+  // A presenter on screen: the brand and title beside the take on the hook, the speaker alone for the ask.
+  BEAT.presenter = (b, S, c) => {
+    const e = el('div', 'beat pr')
+    let brand = null
+    let title = null
+    if (b.brand && S.data) {
+      brand = el('div', 'pr-brand', e)
+      el('img', 'hk-logo', brand).src = '/assets/logo.png'
+      tx('div', 'hk-label', brand, S.data.label, `screen.${S.id}.label`)
+      title = tx('div', 'pr-title display gtext', brand, S.data.title, `screen.${S.id}.title`)
+    }
+    return {
+      el: e,
+      fit() { if (title) fitText(title, 34, 52, `${S.id}: title`, () => title.scrollWidth <= title.clientWidth + 1 && brand.scrollHeight <= 560) },
+      anim(t, t0) { fadeUp(brand, t, t0 + 0.15, { y: 0, x: -30, d: 0.5 }) },
+    }
+  }
+
+  // The CI lesson beside the presenter (or alone), revealed part by part with the speech.
+  BEAT.lesson = (b, S, c) => {
+    const e = el('div', 'beat ls')
+    const box = el('div', 'ls-box', e)
+    const hf = half(c.layout)
+    if (hf) Object.assign(box.style, { left: `${hf.x}px`, width: '840px' })
+    const eb = tx('div', 'ls-eyebrow', box, b.label, W(S, c.i, 'label'))
+    const parts = b.parts.map((p, j) => tx('div', 'ls-part display', box, p, `${W(S, c.i, 'parts')}[${j}]`, true))
+    return {
+      el: e,
+      fit() { warnIf(!fitSize((v) => parts.forEach((x) => (x.style.fontSize = `${v}px`)), 34, 64, () => box.scrollHeight <= box.clientHeight + 1), `${S.id}: lesson overflows`) },
+      anim(t, t0) {
+        fadeUp(eb, t, t0 + 0.05, { y: 12, d: 0.4 })
+        parts.forEach((p, j) => fadeUp(p, t, j === 0 ? t0 + 0.15 : (b.partTimes?.[j - 1] ?? t0 + 1 + j) - 0.1, { y: 18, d: 0.45 }))
+      },
+    }
+  }
+
+  // Where the take goes for a beat's layout: a frame the encoder composites the take into (or, for a voice-only take,
+  // a waveform card), with the name and role under the speaker.
+  const PRESENTER_LAYOUTS = ['hook', 'speaker', 'split-L', 'split-R', 'inset']
+  function presenterFrame(host, b, S, i) {
+    const P = TL.presenter
+    const r = P?.rects?.[b.layout]
+    if (!r) return null
+    const f = el('div', `pf ${P.kind} ${b.layout}`, host)
+    Object.assign(f.style, { left: `${r.x}px`, top: `${r.y}px`, width: `${r.w}px`, height: `${r.h}px` })
+    let bars = []
+    let eb = null
+    if (P.kind === 'audio') {
+      if (b.layout !== 'inset' && P.ownWords) eb = tx('div', 'pf-eyebrow', f, P.ownWords, W(S, i, 'ownWords'))
+      el('div', 'pf-mic', f).innerHTML = icon('mic')
+      const wave = el('div', 'pf-wave', f)
+      bars = Array.from({ length: b.layout === 'inset' ? 14 : 32 }, () => el('i', '', wave))
+    }
+    const label = ['hook', 'speaker'].includes(b.layout) && P.label ? tx('div', 'pf-label', host, P.label, W(S, i, 'presenter')) : null
+    if (label) Object.assign(label.style, { left: `${r.x}px`, top: `${r.y + r.h + 20}px`, width: `${r.w}px` })
+    return {
+      anim(t, t0) {
+        fadeUp(f, t, t0, { y: 0, s0: 0.985, d: 0.3 })
+        fadeUp(eb, t, t0 + 0.15, { y: 10, d: 0.4 })
+        fadeUp(label, t, t0 + 0.2, { y: 10, d: 0.4 })
+        if (bars.length) {
+          const k = Math.floor(t * (TL.fps ?? 30))
+          bars.forEach((bar, j) => {
+            const v = P.env?.[Math.max(0, k - (j % 5))] ?? 0
+            const shape = 0.35 + 0.65 * Math.abs(Math.sin(j * 1.7 + 0.5))
+            bar.style.transform = `scaleY(${(0.08 + 0.92 * v * shape).toFixed(3)})`
+          })
+        }
+      },
+    }
+  }
+
+  // ---------- scenes: each returns { root, fit(), anim(t), cover? } ----------
   const B = {}
 
-  function heroTitle(root, d, where, { close = false } = {}) {
-    const hero = el('div', 'hero', root)
-    const img = el('img', '', hero)
-    img.src = '/assets/hero.jpg'
-    const logo = el('img', 'logo', root)
-    logo.src = '/assets/logo.png'
-    const block = el('div', 't-block', root)
-    const label = tx('div', 't-label', block, d.label, `${where}.label`)
-    const title = tx('h1', 't-title display gtext', block, d.title, `${where}.title`)
-    return { hero, img, logo, block, label, title, close }
-  }
-  function fitHeroTitle(o) {
-    fitSize(fontOf(o.title), 60, 96, () => o.title.scrollHeight <= 340 && o.block.offsetHeight <= 490 && o.title.scrollWidth <= 1500)
-    shrinkWrap(o.title)
+  // Sides alternate across the whole video, so consecutive beats never share a layout, even across a scene change.
+  let flip = 0
+  // A scene that plays its beats one at a time: each covers the last (beats are opaque), then the last is hidden.
+  function beatScene(S, { cls = '' } = {}) {
+    const root = el('div', `scene beats ${cls}`)
+    const host = el('div', 'beat-host', root)
+    const views = (S.beats ?? []).map((b, i) => {
+      const build = BEAT[b.type]
+      const alternating = ['statement', 'metric', 'unlock', 'power', 'quote'].includes(b.type)
+      const side = alternating ? (flip++ % 2 ? 'R' : 'L') : 'L'
+      if (!build) { warnings.push(`${S.id}: no layout for beat type '${b.type}'`); return null }
+      const v = build(b, S, { i, side, layout: b.layout ?? 'full' })
+      host.appendChild(v.el)
+      v.el.dataset.beat = String(i)
+      if (b.layout && b.layout !== 'full') v.el.classList.add(`lay-${b.layout}`)
+      const pf = PRESENTER_LAYOUTS.includes(b.layout) ? presenterFrame(v.el, b, S, i) : null
+      return { b, v, pf }
+    }).filter(Boolean)
+    const chap = chapterBar(root, S)
+    return {
+      root,
+      views,
+      fit() {
+        for (const { v } of views) {
+          v.el.style.visibility = 'visible'
+          try { v.fit() } catch (e) { errors.push(`${S.id} beat fit: ${e.message}`) }
+          v.el.style.visibility = ''
+        }
+        chap?.fit()
+      },
+      anim(t) {
+        chap?.anim(t)
+        views.forEach(({ b, v, pf }, i) => {
+          const t0 = i === 0 ? S.w0 + 0.05 : b.t - 0.12
+          const next = views[i + 1]
+          const t1 = next ? next.b.t - 0.12 : S.end
+          const vin = i === 0 ? 1 : easeOut(prog(t, t0, FADE))
+          const gone = next && t >= t1 + FADE + 0.02
+          const a = gone ? 0 : vin
+          show(v.el, a)
+          if (a <= 0) return
+          // A continuation keeps its graphic settled while the layout changes around it.
+          const ta = b.cont ? t0 - 10 : t0
+          v.anim(t, ta, b.cont ? t1 : t1)
+          pf?.anim(t, t0)
+        })
+      },
+    }
   }
 
-  B.title = (S) => {
-    const root = el('div', 'scene')
-    const o = heroTitle(root, S.data, `screen.${S.id}`)
-    const summary = S.data.summary ? tx('p', 't-summary display', root, S.data.summary, `screen.${S.id}.summary`) : null
+  B.challenge = (S) => beatScene(S)
+  B.before = (S) => beatScene(S, { cls: 'before' })
+  B.approach = (S) => beatScene(S)
+  B.unlocks = (S) => beatScene(S)
+  B.results = (S) => beatScene(S)
+  B.quote = (S) => beatScene(S, { cls: 'quote' })
+  B.power = (S) => beatScene(S, { cls: 'dark' })
+  B.outro = (S) => beatScene(S, { cls: 'outro' })
+
+  B.hook = (S) => {
+    // A presenter cut opens on the presenter (a beat scene); a narrated cut opens on the hook frame.
+    if (S.beats?.[0]?.type === 'presenter') return beatScene(S, { cls: 'hook' })
+    const d = S.data
+    const b = S.beats?.[0] ?? {}
+    const root = el('div', 'scene hook')
+    const art = el('div', 'hk-art', root)
+    el('img', '', art).src = '/assets/hero.jpg'
+    const brand = el('div', 'hk-brand', root)
+    const logo = el('img', 'hk-logo', brand)
+    logo.src = '/assets/logo.png'
+    const label = tx('div', 'hk-label', brand, d.label, `screen.${S.id}.label`)
+    const title = tx('div', 'hk-title display', brand, d.title, `screen.${S.id}.title`)
+    const main = el('div', `hk-main ${b.kind === 'stat' ? 'stat' : 'text'}`, root)
+    let num = null
+    let flabel = null
+    let src = null
+    let text = null
+    if (b.kind === 'stat' && b.stat) {
+      num = tx('div', 'hk-num display gtext', main, b.stat.display, `screen.${S.id}.beats[0].stat.display`)
+      flabel = b.stat.label ? tx('div', 'hk-flabel', main, b.stat.label, `screen.${S.id}.beats[0].stat.label`, true) : null
+      src = b.stat.source ? tx('div', 'hk-src', root, b.stat.source, `screen.${S.id}.beats[0].stat.source`) : null
+    } else if (b.text) {
+      text = tx('div', 'hk-text display', main, b.text, `screen.${S.id}.beats[0].text`, true)
+    }
+    const q = b.question ? tx('div', 'hk-q display gtext', main, b.question, `screen.${S.id}.beats[0].question`, true) : null
     return {
       root,
       fit() {
-        fitHeroTitle(o)
-        if (summary) warnIf(!fitSize(fontOf(summary), 30, 44, () => noOverflow(summary)) && !noOverflow(summary), `${S.id}: summary overflows`)
+        fitText(title, 24, 36, `${S.id}: title`, () => title.scrollHeight <= 100 && title.scrollWidth <= title.clientWidth + 1)
+        if (num) { fitSize(fontOf(num), 120, 300, () => rangeWidth(num) <= main.clientWidth - 6); shrinkWrap(num) }
+        const roomy = () => main.scrollHeight <= main.clientHeight + 1 && main.scrollWidth <= main.clientWidth + 1
+        if (q) { fitText(q, 60, b.kind === 'stat' ? 110 : 150, `${S.id}: hook question`, () => q.scrollWidth <= q.clientWidth + 1 && q.scrollHeight <= (b.kind === 'stat' ? 140 : 340)); shrinkWrap(q) }
+        if (flabel) fitText(flabel, 30, 54, `${S.id}: hook label`, () => flabel.scrollWidth <= flabel.clientWidth + 1 && flabel.scrollHeight <= 140)
+        if (text) fitText(text, 44, 82, `${S.id}: hook`, roomy)
+        // The figure gives way when the label and the question need the room.
+        if (num && !roomy()) { fitSize(fontOf(num), 120, parseFloat(num.style.fontSize), roomy); num.style.width = ''; shrinkWrap(num) }
+        warnIf(!roomy(), `${S.id}: hook overflows`)
+        if (src) fitText(src, 16, 22, `${S.id}: source line`, () => src.scrollWidth <= src.clientWidth + 1)
       },
       anim(t) {
-        o.img.style.opacity = easeOut(prog(t, 0, 0.9)).toFixed(4)
-        o.img.style.transform = `scale(${lerp(1.07, 1, ease(prog(t, 0, S.end + 1))).toFixed(5)})`
-        fadeUp(o.logo, t, 0.3, { y: 14 })
-        fadeUp(o.label, t, 0.5)
-        fadeUp(o.title, t, 0.75, { d: 0.9, y: 34 })
-        fadeUp(summary, t, Math.max(1.6, (S.lines[0]?.start ?? 1.4) + 0.25))
+        const qt = cue(S, 'question', null)
+        art.style.opacity = easeOut(prog(t, 0, 0.6)).toFixed(4)
+        art.firstChild.style.transform = `scale(${lerp(1.08, 1, ease(prog(t, 0, S.end + 1))).toFixed(5)})`
+        pop(num, t, 0.02, { d: 0.55, s0: 0.8 })
+        fadeUp(text, t, 0.02, { y: 18, d: 0.45 })
+        fadeUp(flabel, t, 0.45, { y: 18, d: 0.5 })
+        fadeUp(src, t, 0.75, { y: 0, d: 0.5 })
+        fadeUp(brand, t, 0.2, { y: -10, d: 0.5 })
+        if (q) fadeUp(q, t, qt != null ? qt - 0.1 : S.end, { y: 24, d: 0.45 })
       },
     }
   }
 
   B.close = (S) => {
-    const root = el('div', 'scene')
-    const o = heroTitle(root, S.data, `screen.${S.id}`, { close: true })
-    const headline = S.data.headline ? tx('p', 't-summary display', root, S.data.headline, `screen.${S.id}.headline`) : null
-    let marker = null
-    if (S.data.marker) {
-      marker = el('div', 'c-marker', root)
-      el('i', '', marker)
-      tx('span', '', marker, S.data.marker, `screen.${S.id}.marker`)
-    }
-    const copy = S.data.copyright ? tx('div', 'c-copy', root, S.data.copyright, `screen.${S.id}.copyright`) : null
+    const d = S.data
+    const b = (S.beats ?? []).find((x) => x.type === 'lesson')
+    const root = el('div', 'scene close')
+    const hero = el('div', 'cl-hero', root)
+    el('img', '', hero).src = '/assets/hero.jpg'
+    const logo = el('img', 'cl-logo', root)
+    logo.src = '/assets/logo.png'
+    const block = el('div', 'cl-block', root)
+    const label = tx('div', 'cl-brand', block, d.label, `screen.${S.id}.label`)
+    const title = tx('div', 'cl-title display gtext', block, d.title, `screen.${S.id}.title`)
+    const body = el('div', 'cl-body', root)
+    const eyebrow = b ? tx('div', 'cl-eyebrow', body, b.label, `screen.${S.id}.beats[0].label`) : null
+    const parts = b ? b.parts.map((p, j) => tx('div', 'cl-part display', body, p, `screen.${S.id}.beats[0].parts[${j}]`, true)) : []
+    const headline = !b && d.headline ? tx('div', 'cl-part display', body, d.headline, `screen.${S.id}.headline`, true) : null
+    const copy = d.copyright ? tx('div', 'c-copy', root, d.copyright, `screen.${S.id}.copyright`) : null
     return {
       root,
       fit() {
-        fitHeroTitle(o)
-        if (headline) {
-          headline.style.height = 'auto'
-          fitSize(fontOf(headline), 30, 48, () => headline.offsetHeight <= 124 && headline.scrollWidth <= headline.clientWidth + 1)
-        }
-        if (marker) marker.style.top = `${headline ? Math.max(850, rectOf(headline).bottom + 30) : 760}px`
+        fitText(title, 32, 56, `${S.id}: title`, () => title.scrollHeight <= 150 && title.scrollWidth <= 1500)
+        shrinkWrap(title)
+        const all = [...parts, headline].filter(Boolean)
+        if (all.length) warnIf(!fitSize((v) => all.forEach((x) => (x.style.fontSize = `${v}px`)), 36, 62, () => body.scrollHeight <= body.clientHeight + 1), `${S.id}: lesson overflows`)
       },
       anim(t) {
         const a0 = S.w0
-        o.img.style.opacity = '1'
-        o.img.style.transform = `scale(${lerp(1, 1.05, ease(prog(t, a0, S.end - a0 + 1))).toFixed(5)})`
-        fadeUp(o.logo, t, a0 + 0.35, { y: 14 })
-        fadeUp(o.label, t, a0 + 0.55)
-        fadeUp(o.title, t, a0 + 0.75, { d: 0.9, y: 30 })
-        fadeUp(headline, t, a0 + 1.1, { y: 20 })
-        fadeUp(marker, t, a0 + 1.4, { y: 16 })
-        fadeUp(copy, t, a0 + 1.6, { y: 0 })
-      },
-    }
-  }
-
-  function sceneHead(root, S, { eyebrow = null, title, plum = false } = {}) {
-    const head = el('div', 'head', root)
-    const eb = eyebrow ? tx('div', 'eyebrow', head, eyebrow, `screen.${S.id}.heading`) : null
-    const h = title ? tx('h2', `sc-title display${plum ? ' plum' : ''}`, head, title, `screen.${S.id}.${eyebrow ? 'headline' : 'heading'}`) : null
-    const rule = el('div', 'rule-sm', head)
-    return {
-      head, eb, h, rule,
-      fit() { if (h) fitSize(fontOf(h), 44, 64, () => h.scrollHeight <= 150 && h.scrollWidth <= 1560) },
-      bottom: () => rectOf(head).bottom,
-      anim(t, a0) {
-        fadeUp(eb, t, a0 + 0.1, { y: 16 })
-        fadeUp(h, t, a0 + 0.2)
-        sweep(rule, t, a0 + 0.45, 0.6)
-      },
-    }
-  }
-
-  B.challenge = (S) => {
-    const d = S.data
-    const root = el('div', 'scene')
-    const hd = sceneHead(root, S, { title: d.heading })
-    const list = el('div', 'list', root)
-    const pts = (d.points ?? []).map((p, i) => {
-      const row = el('div', 'pt', list)
-      el('span', 'dot', row)
-      tx('span', 'ptx', row, p, `screen.${S.id}.points[${i}]`)
-      return row
-    })
-    let aside = null
-    let stats = []
-    if (d.stats?.length) {
-      aside = el('div', 'aside stats', root)
-      stats = d.stats.map((s, i) => {
-        const b = el('div', 'stat', aside)
-        tx('div', 'sv display', b, s.display, `screen.${S.id}.stats[${i}].display`)
-        tx('div', 'sl', b, s.label, `screen.${S.id}.stats[${i}].label`)
-        return b
-      })
-    } else if (d.visual?.url) {
-      aside = el('div', 'aside visual', root)
-      const img = el('img', '', aside)
-      img.src = d.visual.url
-      if (d.visual.caption) tx('div', 'vc', aside, d.visual.caption, `screen.${S.id}.visual.caption`)
-    }
-    return {
-      root,
-      fit() {
-        hd.fit()
-        const top = Math.max(270, hd.bottom() + 46)
-        list.style.top = `${top}px`
-        list.style.height = `${SAFE_BOTTOM - 20 - top}px`
-        if (aside) {
-          list.style.width = '1000px'
-          aside.style.top = `${top}px`
-          aside.style.height = `${SAFE_BOTTOM - 20 - top}px`
-        }
-        warnIf(!fitSize(varOf(list), 26, aside ? 44 : 52, () => list.scrollHeight <= list.clientHeight + 1 && pts.every((r) => r.scrollWidth <= r.clientWidth + 1)), `${S.id}: points overflow`)
-        for (const s of $$('.sv', aside ?? document.createElement('div'))) fitSize(fontOf(s), 56, 104, () => s.scrollWidth <= s.clientWidth + 1)
-        const svs = $$('.sv', aside ?? document.createElement('div'))
-        if (svs.length) { const f = Math.min(...svs.map((s) => parseFloat(s.style.fontSize))); svs.forEach((s) => (s.style.fontSize = `${f}px`)) }
-        if (aside?.classList.contains('stats')) warnIf(!fitSize((v) => $$('.sl', aside).forEach((x) => (x.style.fontSize = `${v}px`)), 20, 28, () => aside.scrollHeight <= aside.clientHeight + 1), `${S.id}: stats overflow`)
-      },
-      anim(t) {
-        const a0 = S.w0
-        hd.anim(t, a0)
-        const by = narrEnd(S) - 1.5
-        const times = spread(pts.length, S.start + 0.35, 1.15, Math.max(S.start + 1, by - (stats.length ? 1.8 : 0)))
-        pts.forEach((r, i) => fadeUp(r, t, times[i], { x: -26, y: 0, d: 0.65 }))
-        if (aside) {
-          const s0 = (times.at(-1) ?? S.start) + 0.9
-          fadeUp(aside, t, stats.length ? s0 - 0.25 : S.start + 0.7, { x: 40, y: 0, d: 0.8 })
-          spread(stats.length, s0, 0.9, by + 0.6).forEach((ti, i) => fadeUp(stats[i], t, ti, { y: 22, d: 0.65 }))
-        }
-      },
-    }
-  }
-
-  B.before = (S) => {
-    const d = S.data
-    const root = el('div', 'scene')
-    const card = el('div', 'bf-card', root)
-    const h = d.heading ? tx('h2', 'bf-title display', card, d.heading, `screen.${S.id}.heading`) : null
-    const list = el('div', 'bf-list', card)
-    const items = (d.points ?? []).map((p, i) => {
-      const li = el('div', 'li', list)
-      el('span', 'bd', li)
-      tx('span', 'lt', li, p, `screen.${S.id}.points[${i}]`)
-      return li
-    })
-    return {
-      root,
-      fit() {
-        if (h) fitSize(fontOf(h), 44, 64, () => h.scrollHeight <= 150 && h.scrollWidth <= h.clientWidth + 1)
-        warnIf(!fitSize(varOf(card), 26, 46, () => card.scrollHeight <= card.clientHeight + 1 && list.scrollHeight <= list.clientHeight + 1), `${S.id}: points overflow`)
-      },
-      anim(t) {
-        const a0 = S.w0
-        fadeUp(card, t, a0 + 0.05, { y: 30, s0: 0.975, d: 0.8 })
-        fadeUp(h, t, a0 + 0.35)
-        spread(items.length, S.start + 0.3, 1.0, narrEnd(S) - 1.2).forEach((ti, i) => fadeUp(items[i], t, ti, { x: -22, y: 0, d: 0.6 }))
-      },
-    }
-  }
-
-  B.approach = (S) => {
-    const d = S.data
-    const root = el('div', 'scene')
-    const hd = sceneHead(root, S, { title: d.heading })
-    const grid = el('div', 'methods', root)
-    const conn = el('div', 'connector', grid)
-    const ms = (d.methods ?? []).map((m, i) => {
-      const c = el('div', 'm', grid)
-      const badge = el('div', 'badge', c)
-      badge.innerHTML = icon(METHOD_ICON[m.key] ?? 'check')
-      const name = tx('div', 'mname display', c, m.name, `screen.${S.id}.methods[${i}].name`)
-      const text = m.text ? tx('div', 'mtext', c, m.text, `screen.${S.id}.methods[${i}].text`) : null
-      return { c, badge, name, text }
-    })
-    const n = ms.length
-    const cols = n <= 4 ? Math.max(1, n) : 3
-    return {
-      root,
-      fit() {
-        hd.fit()
-        const top = Math.max(290, hd.bottom() + 40)
-        grid.style.top = `${top}px`
-        grid.style.height = `${SAFE_BOTTOM - 20 - top}px`
-        const colW = n <= 2 ? 520 : (1680 - 48 * (cols - 1)) / cols
-        grid.style.gridTemplateColumns = `repeat(${cols}, ${colW}px)`
-        grid.style.justifyContent = 'center'
-        grid.style.setProperty('--bd', n > 4 ? '112px' : '150px')
-        warnIf(!fitSize(varOf(grid), 20, 34, () => grid.scrollHeight <= grid.clientHeight + 1 && ms.every((m) => m.c.scrollWidth <= m.c.clientWidth + 1)), `${S.id}: methods overflow`)
-        if (n > 1 && n <= 4) {
-          const g = rectOf(grid)
-          const b0 = rectOf(ms[0].badge)
-          const b1 = rectOf(ms[n - 1].badge)
-          Object.assign(conn.style, { left: `${b0.left + b0.width / 2 - g.left}px`, top: `${b0.top + b0.height / 2 - g.top - 1.5}px`, width: `${b1.left - b0.left}px` })
-        } else conn.style.display = 'none'
-      },
-      anim(t) {
-        const a0 = S.w0
-        hd.anim(t, a0)
-        const span = Math.max(1.2, (narrEnd(S) - S.start) * 0.6)
-        const times = spread(n, S.start + 0.3, 1.6, S.start + span)
-        ms.forEach((m, i) => {
-          pop(m.badge, t, times[i])
-          fadeUp(m.name, t, times[i] + 0.18, { y: 18, d: 0.55 })
-          fadeUp(m.text, t, times[i] + 0.32, { y: 18, d: 0.6 })
-        })
-        if (n > 1) sweep(conn, t, times[0] + 0.2, Math.max(0.4, times.at(-1) - times[0]))
-      },
-    }
-  }
-
-  B.unlocks = (S) => {
-    const d = S.data
-    const root = el('div', 'scene')
-    const hd = sceneHead(root, S, { title: d.heading, plum: true })
-    const grid = el('div', 'unlocks', root)
-    const usedIcons = new Set()
-    const us = (d.items ?? []).map((u, i) => {
-      const c = el('div', 'u', grid)
-      const bar = el('div', 'ubar', c)
-      const tile = el('div', 'utile', c)
-      const base = UNLOCK_ICON[u.kind] ?? 'key'
-      const name = [base, ...(UNLOCK_ALT[base] ?? [])].find((k) => !usedIcons.has(k)) ?? base
-      usedIcons.add(name)
-      tile.innerHTML = icon(name, true)
-      tx('div', 'utitle display', c, u.title, `screen.${S.id}.items[${i}].title`)
-      if (u.text) tx('div', 'utext', c, u.text, `screen.${S.id}.items[${i}].text`)
-      return { c, tile, bar }
-    })
-    const n = us.length
-    const cols = n === 4 ? 2 : Math.max(1, n)
-    return {
-      root,
-      fit() {
-        hd.fit()
-        const top = Math.max(270, hd.bottom() + 50)
-        grid.style.top = `${top}px`
-        grid.style.height = `${SAFE_BOTTOM - 20 - top}px`
-        grid.style.gridTemplateColumns = n === 1 ? '1100px' : `repeat(${cols}, 1fr)`
-        if (n === 1) grid.style.justifyContent = 'start'
-        warnIf(!fitSize(varOf(grid), 20, 36, () => grid.scrollHeight <= grid.clientHeight + 1 && us.every((u) => u.c.scrollHeight <= u.c.clientHeight + 1 && u.c.scrollWidth <= u.c.clientWidth + 1)), `${S.id}: unlocks overflow`)
-      },
-      anim(t) {
-        const a0 = S.w0
-        hd.anim(t, a0)
-        // The set arrives together (staggered) so it reads as one idea; the card being narrated lifts and gets a bar.
-        const cues = us.map((_, i) => cue(S, `item-${i}`, null))
-        us.forEach((u, i) => {
-          fadeUp(u.c, t, S.start + 0.3 + i * 0.5, { y: 40, d: 0.8 })
-          pop(u.tile, t, S.start + 0.5 + i * 0.5, { d: 0.6, s0: 0.7 })
-          const c0 = cues[i]
-          const c1 = cues.slice(i + 1).find((x) => x != null) ?? S.end + 1
-          const on = c0 == null ? 0 : Math.min(easeOut(prog(t, c0 - 0.25, 0.45)), 1 - easeOut(prog(t, c1 - 0.25, 0.45)))
-          u.c.style.transform += ` translateY(${(-10 * on).toFixed(2)}px)`
-          u.c.style.boxShadow = `0 ${(20 + 12 * on).toFixed(1)}px ${(56 + 24 * on).toFixed(1)}px rgba(115,38,47,${(0.1 + 0.08 * on).toFixed(3)})`
-          u.bar.style.transform = `scaleX(${on.toFixed(4)})`
-        })
-      },
-    }
-  }
-
-  B.results = (S) => {
-    const d = S.data
-    const root = el('div', 'scene')
-    const hd = sceneHead(root, S, { eyebrow: d.heading, title: d.headline })
-    const band = el('div', 'band', root)
-    const seps = []
-    const ms = (d.metrics ?? []).map((m, i) => {
-      if (i) seps.push(el('div', 'sep', band))
-      const c = el('div', 'metric', band)
-      const v = tx('div', 'mv display', c, m.display, `screen.${S.id}.metrics[${i}].display`)
-      const l = tx('div', 'ml', c, m.label, `screen.${S.id}.metrics[${i}].label`)
-      return { c, v, l }
-    })
-    const changes = (d.changePoints ?? []).length ? el('div', 'changes', root) : null
-    const cps = (d.changePoints ?? []).map((c, i) => {
-      const row = el('div', 'chg', changes)
-      row.innerHTML = icon('check', true)
-      tx('span', '', row, c, `screen.${S.id}.changePoints[${i}]`)
-      return row
-    })
-    return {
-      root,
-      fit() {
-        hd.fit()
-        const top = Math.max(300, hd.bottom() + 44)
-        if (!ms.length) {
-          band.style.display = 'none'
-          if (changes) Object.assign(changes.style, { top: `${top}px`, height: `${SAFE_BOTTOM - 20 - top}px`, flexDirection: 'column', alignItems: 'stretch', justifyContent: 'center', gap: '36px' })
-          cps.forEach((c) => (c.style.flex = '0 0 auto'))
-          if (changes) warnIf(!fitSize(varOf(changes), 24, 44, () => changes.scrollHeight <= changes.clientHeight + 1), `${S.id}: change points overflow`)
-          return
-        }
-        const h = Math.min(430, (changes ? 790 : SAFE_BOTTOM - 20) - top)
-        band.style.top = `${top}px`
-        band.style.height = `${h}px`
-        const vf = Math.min(...ms.map((m) => fitSize(fontOf(m.v), 72, 168, () => m.v.scrollWidth <= m.c.clientWidth - 68 + 1)))
-        ms.forEach((m) => (m.v.style.fontSize = `${vf}px`))
-        warnIf(!fitSize((v) => ms.forEach((m) => (m.l.style.fontSize = `${v}px`)), 20, 32, () => ms.every((m) => m.c.scrollHeight <= m.c.clientHeight + 1 && m.l.scrollWidth <= m.l.clientWidth + 1)), `${S.id}: metric labels overflow`)
-        if (changes) {
-          changes.style.top = `${top + h + 30}px`
-          changes.style.height = `${SAFE_BOTTOM - 10 - (top + h + 30)}px`
-          warnIf(!fitSize(varOf(changes), 20, 30, () => cps.every((c) => c.scrollHeight <= changes.clientHeight + 1 && c.scrollWidth <= c.clientWidth + 1)), `${S.id}: change points overflow`)
-        }
-      },
-      anim(t) {
-        const a0 = S.w0
-        hd.anim(t, a0)
-        fadeUp(band, t, a0 + 0.35, { y: 30, s0: 0.985, d: 0.8 })
-        const fallback = spread(ms.length, S.start + 0.5, 1.4, narrEnd(S) - 1)
-        let prev = -Infinity
-        ms.forEach((m, i) => {
-          const ti = Math.max(prev + 0.45, cue(S, `metric-${i}`, fallback[i]) - 0.12)
-          prev = ti
-          pop(m.v, t, ti, { d: 0.7, s0: 0.82 })
-          fadeUp(m.l, t, ti + 0.25, { y: 16, d: 0.6 })
-          if (seps[i - 1]) seps[i - 1].style.opacity = easeOut(prog(t, a0 + 0.6, 0.6)).toFixed(3)
-        })
-        const c0 = ms.length ? Math.max(prev + 1.2, S.lines[1] ? S.lines[1].start - 0.2 : prev + 1.6) : S.start + 0.4
-        cps.forEach((c, i) => fadeUp(c, t, c0 + i * 0.35, { y: 18, d: 0.6 }))
-      },
-    }
-  }
-
-  B.quote = (S) => {
-    const d = S.data
-    const root = el('div', 'scene')
-    el('div', 'fill grad-card', root)
-    const wrap = el('div', 'q-wrap', root)
-    let photo = null
-    if (d.photo?.url) {
-      photo = el('div', 'q-photo', wrap)
-      el('img', '', photo).src = d.photo.url
-    }
-    const body = el('div', 'q-body', wrap)
-    body.insertAdjacentHTML('beforeend', QUOTE_MARK)
-    const mark = body.lastElementChild
-    const text = tx('blockquote', 'q-text display', body, d.text, `screen.${S.id}.text`)
-    const attr = el('div', 'q-attr', body)
-    if (d.name) {
-      tx('div', 'q-name', attr, d.name, `screen.${S.id}.name`)
-      if (d.role) tx('div', 'q-role', attr, d.role, `screen.${S.id}.role`)
-    } else if (d.attribution) tx('div', 'q-name', attr, d.attribution, `screen.${S.id}.attribution`)
-    return {
-      root,
-      fit() { warnIf(!fitSize(fontOf(text), 30, 64, () => body.scrollHeight <= wrap.clientHeight + 1 && text.scrollWidth <= text.clientWidth + 1), `${S.id}: quote overflows`) },
-      anim(t) {
-        const a0 = S.w0
-        pop(photo, t, a0 + 0.3, { d: 0.8, s0: 0.85 })
-        fadeUp(mark, t, a0 + 0.45, { y: 20 })
-        const qt = cue(S, 'quote', null)
-        const textAt = qt != null ? qt - 0.3 : a0 + 0.8
-        fadeUp(text, t, textAt, { y: 24, d: 0.9 })
-        fadeUp(attr, t, S.lines.length > 1 ? S.lines[0].start + 0.35 : textAt + 0.7, { y: 14, d: 0.6 })
-      },
-    }
-  }
-
-  B.power = (S) => {
-    const d = S.data
-    const root = el('div', 'scene clear')
-    const band = el('div', 'pw-band', root)
-    el('div', 'rule', band)
-    const title = d.heading ? tx('h2', 'pw-title display', root, d.heading, `screen.${S.id}.heading`) : null
-    const list = el('div', 'pw-list', root)
-    const items = (d.items ?? []).map((p, i) => {
-      const row = el('div', 'pw-item', list)
-      const ic = el('div', 'pw-icon', row)
-      ic.innerHTML = icon(PILLAR_ICON[p.pillar] ?? 'check')
-      const para = el('p', '', row)
-      tx('b', '', para, p.lead, `screen.${S.id}.items[${i}].lead`)
-      para.appendChild(document.createTextNode(' '))
-      tx('span', '', para, p.text, `screen.${S.id}.items[${i}].text`)
-      return { row, ic }
-    })
-    return {
-      root,
-      cover: 0.95,
-      fit() {
-        if (title) fitSize(fontOf(title), 48, 80, () => noOverflow(title))
-        warnIf(!fitSize(varOf(list), 22, 38, () => list.scrollHeight <= list.clientHeight + 1), `${S.id}: items overflow`)
-      },
-      anim(t) {
-        const a0 = S.w0
-        band.style.transform = `translateY(${((1 - ease(prog(t, a0, 0.95))) * 1090).toFixed(2)}px)`
-        fadeUp(title, t, a0 + 0.75, { x: -30, y: 0, d: 0.9 })
-        const fallback = spread(items.length, S.start + 0.5, 1.2, narrEnd(S) - 1)
-        let prev = -Infinity
-        items.forEach((it, i) => {
-          const ti = Math.max(prev + 0.6, a0 + 1.0, cue(S, `item-${i}`, fallback[i]) - 0.3)
-          prev = ti
-          fadeUp(it.row, t, ti, { x: 30, y: 0, d: 0.7 })
-          pop(it.ic, t, ti + 0.1, { d: 0.6, s0: 0.5 })
-        })
+        // A long close changes picture halfway: the hero band yields and the lesson takes the frame.
+        const shiftAt = b?.partTimes?.length ? b.partTimes.at(-1) - 0.2 : S.start + 3.5
+        const p = S.end - S.start > 6 && parts.length ? ease(prog(t, shiftAt, 0.8)) : 0
+        hero.style.height = `${lerp(450, 170, p).toFixed(2)}px`
+        block.style.visibility = p > 0.98 ? 'hidden' : ''
+        body.style.transform = `translateY(${(-220 * p).toFixed(2)}px)`
+        hero.firstChild.style.transform = `scale(${lerp(1, 1.05, ease(prog(t, a0, S.end - a0 + 1))).toFixed(5)})`
+        fadeUp(logo, t, a0 + 0.25, { y: 12 })
+        fadeUp(label, t, a0 + 0.35, { y: 12 })
+        fadeUp(title, t, a0 + 0.45, { y: 18, d: 0.7 })
+        block.style.opacity = (1 - p).toFixed(4)
+        fadeUp(eyebrow, t, a0 + 0.55, { y: 12 })
+        fadeUp(headline, t, a0 + 0.7, { y: 18 })
+        parts.forEach((p, j) => fadeUp(p, t, j === 0 ? a0 + 0.7 : (b.partTimes?.[j - 1] ?? a0 + 0.7 + j) - 0.1, { y: 20, d: 0.5 }))
+        fadeUp(copy, t, Math.max(a0 + 1.2, narrEnd(S) + 0.2), { y: 0 })
       },
     }
   }
@@ -595,34 +714,41 @@
       const next = SC[i + 1]
       const visible = t >= S.w0 && (!next || t < next.w0 + next.coverDur)
       if (!visible) { show(S.view.root, 0); continue }
-      const a = i === 0 ? 1 : S.view.cover ? easeOut(prog(t, S.w0, 0.25)) : easeOut(prog(t, S.w0, S.coverDur))
+      const a = i === 0 ? 1 : easeOut(prog(t, S.w0, S.coverDur))
       show(S.view.root, a)
       try { S.view.anim(t) } catch (e) { if (errors.length < 50) errors.push(`${S.id} @${t.toFixed(2)}: ${e.message}`) }
     }
     const mk = $('#marker')
-    if (TL.marker) {
-      const close = SC.find((s) => s.type === 'close')
-      const a = Math.min(easeOut(prog(t, 0.4, 0.6)), close ? 1 - ease(prog(t, close.w0 + 0.2, 0.5)) : 1)
-      show(mk, a)
-    }
+    if (TL.marker) show(mk, easeOut(prog(t, 0.3, 0.5)))
     updCaptions(t)
     $('#black').style.opacity = ease(prog(t, TL.duration - 0.8, 0.75)).toFixed(4)
   }
 
+  const blockWords = (s) => (String(s).match(/[\p{L}\p{N}][\p{L}\p{N}'.,%$+~-]*/gu) ?? []).length
   function checkBounds() {
     for (const S of SC) {
       for (const e of $$('[data-w]', S.view.root)) {
+        const beat = e.closest('.beat')
+        if (beat) beat.style.visibility = 'visible'
         const r = rectOf(e)
+        if (beat) beat.style.visibility = ''
         if (!r.width || !r.height) continue
         if (r.left < -1 || r.right > 1921 || r.top < -1 || r.bottom > 1081) warnings.push(`${e.dataset.w}: outside the frame`)
-        else if (S.type !== 'close' && r.bottom > SAFE_BOTTOM + 2) warnings.push(`${e.dataset.w}: reaches into the caption area (bottom ${Math.round(r.bottom)}px)`)
+        else if (!['close'].includes(S.type) && r.bottom > SAFE_BOTTOM + 2) warnings.push(`${e.dataset.w}: reaches into the caption area (bottom ${Math.round(r.bottom)}px)`)
         if (e.scrollWidth > e.clientWidth + 2 && getComputedStyle(e).display !== 'inline') warnings.push(`${e.dataset.w}: text wider than its box`)
+      }
+      // One idea per screen: a block of text the viewer reads at once stays within the word limit.
+      for (const e of $$('[data-block]', S.view.root)) {
+        const n = blockWords(e.textContent)
+        if (n > SCREEN_WORDS) warnings.push(`${e.dataset.w}: ${n} words on screen at once (limit ${SCREEN_WORDS}); add a shorter screen form`)
       }
     }
   }
 
   async function setup() {
     TL = await (await fetch('/timeline.json', { cache: 'no-store' })).json()
+    SCREEN_WORDS = TL.screenWords ?? SCREEN_WORDS
+    CHAPTERS = TL.scenes.filter((S) => !['hook', 'close', 'clip'].includes(S.type) && S.data?.chapter).map((S) => ({ id: S.id, start: S.start, end: S.end }))
     const host = $('#scenes')
     TL.scenes.forEach((S, i) => {
       S.w0 = i === 0 ? 0 : S.start - LEAD
@@ -641,11 +767,29 @@
     await Promise.all(want.map((f) => document.fonts.load(f).catch(() => null)))
     await Promise.all($$('img').map((im) => (im.complete ? null : new Promise((r) => { im.onload = r; im.onerror = () => { warnings.push(`image failed: ${im.src}`); r() } }))))
     for (const S of SC) {
+      S.view.root.style.visibility = 'visible'
       try { S.view.fit() } catch (e) { errors.push(`${S.id} fit: ${e.message}`) }
+      S.view.root.style.visibility = ''
     }
     checkBounds()
     frame(0)
     return true
+  }
+
+  // QA stills: one per beat, while it holds, plus the close.
+  function shots() {
+    const out = []
+    for (const S of SC) {
+      if (S.type === 'close') { out.push({ t: Math.min(TL.duration - 1.0, S.start + 2.4), label: S.id }); continue }
+      const views = S.view.views
+      if (!views?.length) { out.push({ t: (Math.max(S.w0, S.start) + S.end) / 2, label: S.id }); continue }
+      views.forEach(({ b }, i) => {
+        const t0 = i === 0 ? S.start : b.t
+        const t1 = views[i + 1]?.b.t ?? S.end
+        out.push({ t: t0 + Math.min(2.2, (t1 - t0) * 0.7), label: `${S.id} ${i + 1} ${b.type}` })
+      })
+    }
+    return out.map((s) => ({ ...s, t: Math.round(s.t * 30) / 30 }))
   }
 
   window.director = {
@@ -655,16 +799,7 @@
     captions(on) { captionsOn = !!on; updCaptions(lastT) },
     texts: () => [...$$('[data-w]').map((e) => ({ where: e.dataset.w, text: e.textContent })), ...(TL.marker ? [{ where: 'screen.marker', text: TL.marker }] : [])],
     fonts: () => [...new Set($$('[data-w]').map((e) => getComputedStyle(e).fontFamily.split(',')[0].trim()))],
-    shots() {
-      const out = []
-      for (const S of SC) {
-        const end = S.end
-        if (S.type === 'close') { out.push({ t: Math.min(TL.duration - 1.0, S.start + 2.6), label: S.id }); continue }
-        out.push({ t: (Math.max(S.w0, S.start) + end) / 2, label: `${S.id} mid` })
-        out.push({ t: end - 0.6, label: `${S.id} end` })
-      }
-      return out.map((s) => ({ ...s, t: Math.round(s.t * 30) / 30 }))
-    },
+    shots,
   }
   let lastT = 0
   const rawFrame = frame

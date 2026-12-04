@@ -10,6 +10,7 @@ import { basename, extname, join } from 'node:path'
 import { openPage, serve, withBrowser } from '../lib/browser.mjs'
 import { asset, cssVars, tokens } from '../lib/brand.mjs'
 import { FFMPEG, ff } from './audio.mjs'
+import { SCREEN_WORDS } from './beats.mjs'
 import { stageFonts } from './fonts.mjs'
 
 export const STAGE_DIR = join(import.meta.dirname, 'stage')
@@ -36,7 +37,11 @@ export async function startStage(timeline, workDir) {
     }
     Object.values(v).forEach(walk)
   }
-  for (const s of data.scenes) walk(s.data)
+  for (const s of data.scenes) {
+    walk(s.data)
+    walk(s.beats ?? [])
+  }
+  data.screenWords = SCREEN_WORDS
   const cap = tokens.video?.captionStyle ?? { bg: 'rgba(9,31,44,0.82)', color: '#FFFFFF' }
   writeFileSync(join(workDir, 'stage.json'), JSON.stringify(data))
   writeFileSync(join(workDir, 'brand.css'), `${cssVars()}\n:root{--cap-bg:${cap.bg};--cap-color:${cap.color}}\n${fonts.css}\n`)
@@ -101,7 +106,11 @@ function writeMask(path, w, h, r) {
   writeFileSync(path, Buffer.concat([head, px]))
 }
 
-/** ffmpeg arguments for one output: stage frames on stdin, plus clip overlays ({ path, in, dur, start, show, hide, rect }). */
+/**
+ * ffmpeg arguments for one output: stage frames on stdin, plus clip overlays
+ * ({ path, in, dur, start, show, hide, rect, fit: 'contain' | 'cover', fadeIn, fadeOut }). `cover` crops to fill the
+ * rect (side panels); `contain` letterboxes on navy.
+ */
 export function encoderArgs(out, fps, overlays = [], workDir = '.') {
   const args = ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'image2pipe', '-framerate', String(fps), '-c:v', 'mjpeg', '-i', '-']
   const base = 'scale=in_range=pc:out_range=tv:in_color_matrix=bt601:out_color_matrix=bt709,format=yuv420p'
@@ -116,14 +125,18 @@ export function encoderArgs(out, fps, overlays = [], workDir = '.') {
       const pre = o.start - show
       const post = Math.max(0, (o.hide ?? o.start + o.dur) - (o.start + o.dur))
       const total = pre + o.dur + post
-      const fadeIn = Math.min(0.35, o.dur / 4)
-      const fadeOut = Math.min(0.45, o.dur / 4)
+      const fadeIn = o.fadeIn ?? Math.min(0.35, o.dur / 4)
+      const fadeOut = o.fadeOut ?? Math.min(0.45, o.dur / 4)
+      const fit = o.fit === 'cover'
+        ? `scale=${w}:${h}:force_original_aspect_ratio=increase,crop=${w}:${h}`
+        : `scale=${w}:${h}:force_original_aspect_ratio=decrease,pad=${w}:${h}:(ow-iw)/2:(oh-ih)/2:color=0x091F2C`
       args.push('-ss', String(o.in), '-t', String(o.dur), '-i', o.path, '-loop', '1', '-framerate', String(fps), '-t', total.toFixed(3), '-i', mask)
       const vi = 1 + k * 2
-      parts.push(`[${vi}:v]setpts=PTS-STARTPTS,fps=${fps},scale=${w}:${h}:force_original_aspect_ratio=decrease,pad=${w}:${h}:(ow-iw)/2:(oh-ih)/2:color=0x091F2C,setsar=1,`
+      const fades = [fadeIn > 0 ? `fade=t=in:st=0:d=${fadeIn}:alpha=1` : null, fadeOut > 0 ? `fade=t=out:st=${(total - fadeOut).toFixed(3)}:d=${fadeOut}:alpha=1` : null].filter(Boolean)
+      parts.push(`[${vi}:v]setpts=PTS-STARTPTS,fps=${fps},${fit},setsar=1,`
         + `tpad=start_mode=clone:start_duration=${pre.toFixed(3)}:stop_mode=clone:stop_duration=${post.toFixed(3)},format=yuva420p[c${k}]`)
       parts.push(`[${vi + 1}:v]format=gray,setpts=PTS-STARTPTS[m${k}]`)
-      parts.push(`[c${k}][m${k}]alphamerge,fade=t=in:st=0:d=${fadeIn}:alpha=1,fade=t=out:st=${(total - fadeOut).toFixed(3)}:d=${fadeOut}:alpha=1,setpts=PTS+${show}/TB[o${k}]`)
+      parts.push(`[c${k}][m${k}]alphamerge${fades.length ? `,${fades.join(',')}` : ''},setpts=PTS+${show}/TB[o${k}]`)
       parts.push(`[b${k}][o${k}]overlay=x=${x}:y=${y}:eof_action=pass:format=auto,format=yuv420p[b${k + 1}]`)
     })
     args.push('-filter_complex', parts.join(';'), '-map', `[b${overlays.length}]`)
@@ -208,7 +221,12 @@ export async function renderVideo({ base, timeline, outputs, overlays = [], work
   const fps = timeline.fps
   const total = Math.round(timeline.duration * fps)
   const win = (o) => [o.show ?? o.start, o.hide ?? o.start + o.dur]
-  const avoid = overlays.map((o) => [Math.floor(win(o)[0] * fps) - 2, Math.ceil(win(o)[1] * fps) + 2])
+  // Clip overlays keep a worker to themselves; presenter overlays (split) are cut at worker edges, except in their fades.
+  const avoid = overlays.flatMap((o) => {
+    const [a, z] = win(o)
+    if (!o.split) return [[Math.floor(a * fps) - 2, Math.ceil(z * fps) + 2]]
+    return [[Math.floor(a * fps) - 1, Math.ceil((a + (o.fadeIn ?? 0)) * fps) + 1], [Math.floor((z - (o.fadeOut ?? 0)) * fps) - 1, Math.ceil(z * fps) + 1]]
+  })
   const segs = segments(total, workers, avoid)
   const t0 = performance.now()
   let done = 0
@@ -219,7 +237,15 @@ export async function renderVideo({ base, timeline, outputs, overlays = [], work
   const results = await Promise.all(segs.map((seg, k) => {
     const T0 = seg.from / fps
     const T1 = seg.to / fps
-    const mine = overlays.filter((o) => win(o)[0] >= T0 && win(o)[0] < T1).map((o) => ({ ...o, start: shift(o.start, T0), show: shift(o.show, T0), hide: shift(o.hide, T0) }))
+    const mine = overlays.flatMap((o) => {
+      const [a, z] = win(o)
+      if (!o.split) return a >= T0 && a < T1 ? [{ ...o, start: shift(o.start, T0), show: shift(o.show, T0), hide: shift(o.hide, T0) }] : []
+      // Frames are pure functions of time, so the two parts of a cut overlay join seamlessly.
+      const s = Math.max(a, T0)
+      const e = Math.min(z, T1)
+      if (e - s < 1 / fps) return []
+      return [{ ...o, in: Math.round((o.in + (s - o.start)) * 1000) / 1000, dur: Math.round((e - s) * 1000) / 1000, start: shift(s, T0), show: shift(s, T0), hide: shift(e, T0), fadeIn: s > a + 1e-6 ? 0 : o.fadeIn, fadeOut: e < z - 1e-6 ? 0 : o.fadeOut }]
+    })
     const outs = outputs.map((o) => ({ ...o, part: segs.length > 1 ? `${o.path}.part${k}.mp4` : o.path }))
     return renderSegment({ base, fps, seg, outputs: outs, overlays: mine, workDir, log, tick })
   }))

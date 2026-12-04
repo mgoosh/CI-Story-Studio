@@ -1,20 +1,29 @@
-// VIDEO format: a branded executive cut of about two minutes, generated from the tier view.
-// Pipeline: script (CI-format scenes, word and time budget) > narration (Kokoro, pause-snapped captions, per-line
-// Whisper check) > stage render (pure frame(t), captioned and clean in one pass, real clips composited) > assembly
-// (clip audio mix, -16 LUFS, mux, SRT/VTT) > QA (Whisper on the final mix, loudness, stills and contact sheets).
-import { mkdirSync, writeFileSync } from 'node:fs'
+// VIDEO format: a branded executive cut of about two minutes, generated from the tier view. It opens on a hook, plays
+// each CI scene as single-focus beats keyed to the narration, shows real artifacts from the work, and closes on the CI
+// lesson. Pipeline: script (CI-format scenes, word and time budget, beats) > narration (Kokoro, pause-snapped
+// captions, per-line Whisper check) > stage render (pure frame(t), captioned and clean in one pass, real clips
+// composited) > assembly (clip audio mix, -16 LUFS, mux, SRT/VTT) > QA (Whisper on the final mix, loudness, pace,
+// stills and contact sheets).
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { mediaImage } from '../lib/media.mjs'
+import { loadStory, viewFor } from '../lib/spec.mjs'
 import { ff } from './audio.mjs'
 import { mixAudio, mux, writeCaptions } from './assemble.mjs'
+import { cameraBeats, cameraLength } from './camera-script.mjs'
 import { checkLines, describe, narrate } from './narrate.mjs'
-import { qaFinal } from './qa.mjs'
+import { presenterPlan, presenterTexts } from './presenter.mjs'
+import { PACE_QA, measurePace, paceFromStills, qaFinal } from './qa.mjs'
 import { inspectStage, renderShots, renderVideo, startStage } from './render.mjs'
 import { BUDGET, buildScript, screenTexts } from './script.mjs'
 import { contactSheets } from './sheet.mjs'
 
 export { buildScript } from './script.mjs'
 
-const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`
+const mmss = (s) => {
+  const r = Math.round(s)
+  return `${Math.floor(r / 60)}:${String(r % 60).padStart(2, '0')}`
+}
 
 /**
  * Fit the script to the running-time window: narrate, measure, and adjust the time budget (the TTS cache makes
@@ -40,6 +49,34 @@ async function fittedNarration(view, workDir, log) {
   return best
 }
 
+/** Artifact beats show a picture of the work: slides are exported through PowerPoint (cached), images used as they are. */
+export function resolveArtifacts(timeline, notes, log = console.log) {
+  for (const s of timeline.scenes) {
+    s.beats = (s.beats ?? []).filter((b) => {
+      if (b.type !== 'artifact') return true
+      try {
+        const png = mediaImage(b.media)
+        if (!png || !existsSync(png)) throw new Error('no picture to show')
+        b.media = { ...b.media, path: png }
+        log(`  artifact ${b.media.mediaId}: ${png}`)
+        return true
+      } catch (e) {
+        notes.push(`artifact '${b.media.mediaId}': ${String(e.message).split('\n')[0]}; not shown`)
+        return false
+      }
+    })
+  }
+}
+
+/** Notes for a pace measurement: picture changes a minute and the longest hold, against the targets. */
+export function paceNotes(p, { estimate = false } = {}) {
+  const what = estimate ? 'pace (estimate from stage stills)' : 'pace'
+  const out = [`${what}: ${p.perMinute.toFixed(1)} picture changes a minute, longest hold ${p.longestHold.toFixed(0)}s at ${mmss(p.longestHoldAt)}`]
+  if (p.perMinute < PACE_QA.minPerMinute) out.push(`${what} is below ${PACE_QA.minPerMinute} picture changes a minute: add screen forms, artifacts or shorter narration lines`)
+  if (p.longestHold > PACE_QA.maxHold) out.push(`${what}: the picture holds ${p.longestHold.toFixed(0)}s from ${mmss(p.longestHoldAt)} (over ${PACE_QA.maxHold}s)`)
+  return out
+}
+
 /**
  * Build the video deliverables.
  * options: { captions: true, clean: true, asr: true, shots: true, render: true (false: script, narration and QA stills only) }
@@ -51,16 +88,19 @@ export async function build({ view, outDir, workDir, name, log = console.log, op
   mkdirSync(workDir, { recursive: true })
   const files = []
   const notes = []
-  const report = { name, tier: view.tier }
+  if (view.presenter) return buildPresenter({ view, outDir, workDir, name, log, opt, files, notes })
+  const report = { name, tier: view.tier, mode: 'narrator' }
 
   log(`video: script and narration (${view.tier})`)
   const { script, nar } = await fittedNarration(view, workDir, log)
   const tl = nar.timeline
   log(describe(tl, nar.stats))
   notes.push(...script.notes)
-  if (script.dropped.length) notes.push(`budget: dropped ${script.dropped.length} optional narration line(s) (${script.dropped.map((d) => d.id).join(', ')}); they stay on screen where their scene shows them`)
+  if (script.dropped.length) notes.push(`budget: dropped ${script.dropped.length} optional narration line(s) (${script.dropped.map((d) => d.id).join(', ')})`)
   if (tl.duration < BUDGET.minSeconds || tl.duration > BUDGET.maxSeconds) notes.push(`running time ${mmss(tl.duration)} is outside the 1:45 to 2:15 window`)
-  Object.assign(report, { duration: tl.duration, words: script.words, wpm: nar.stats.wpm, dropped: script.dropped, scenes: tl.scenes.map((s) => ({ id: s.id, start: s.start, end: s.end })) })
+  const beats = tl.scenes.reduce((n, s) => n + (s.beats?.length ?? 0), 0)
+  Object.assign(report, { duration: tl.duration, words: script.words, wpm: nar.stats.wpm, hook: script.hook, beats, dropped: script.dropped, scenes: tl.scenes.map((s) => ({ id: s.id, start: s.start, end: s.end, beats: (s.beats ?? []).map((b) => ({ type: b.type, t: b.t })) })) })
+  resolveArtifacts(tl, notes, log)
 
   if (opt.asr) {
     const lc = await checkLines(tl, nar.audio, nar.clips, { workDir, log })
@@ -72,36 +112,106 @@ export async function build({ view, outDir, workDir, name, log = console.log, op
     ...tl.lines.flatMap((l) => [{ where: `narration.${l.id}`, text: l.text }, ...(l.say !== l.text ? [{ where: `narration.${l.id}.spoken`, text: l.say }] : [])]),
     ...tl.captions.map((c, i) => ({ where: `caption.${i + 1}`, text: c.text })),
   ]
+  await stageAndFinish({ view, tl, script, outDir, workDir, name, log, opt, files, notes, texts, report, overlays: clipOverlays(tl), audio: () => mixAudio(tl, workDir, log) })
+  return { files, texts, notes }
+}
 
+/** Clip scenes as overlays for the encoder. */
+export const clipOverlays = (tl) => tl.scenes.filter((s) => s.clip).map((s) => ({ path: s.data.path, in: s.clip.in, dur: s.clip.dur, start: s.clip.start, show: s.clip.show, hide: s.clip.hide, rect: s.clip.rect }))
+
+/** The external view of the same story: the camera script is written in its wording, so one take serves both tiers. */
+function externalView(view) {
+  if (view.tier === 'external') return view
+  try {
+    return viewFor(loadStory(view.storyFile), 'external')
+  } catch {
+    return view
+  }
+}
+
+/**
+ * Presenter cut: the take (aligned to the camera script and screened for the tier) carries the story; graphics, the
+ * CI lesson and artifacts are cut around it. The presenter's voice is the only voice.
+ */
+async function buildPresenter({ view, outDir, workDir, name, log, opt, files, notes }) {
+  const media = view.presenter.media
+  const report = { name, tier: view.tier, mode: 'presenter', take: media.path, kind: media.kind }
+  log(`video: presenter cut (${view.tier}, ${media.kind === 'audio' ? 'voice only' : 'on camera'})`)
+  const external = externalView(view)
+  const beats = cameraBeats(external)
+  const plan = await presenterPlan(view, { beats, external, workDir, log })
+  const tl = plan.timeline
+  notes.push(...plan.notes)
+  const kept = plan.screened.kept.length
+  const dropped = plan.screened.dropped.length
+  log(`  take ${plan.take.duration.toFixed(1)}s: ${plan.screened.sentences.length} sentences, ${kept} kept, ${dropped} cut; cut ${tl.duration.toFixed(1)}s`)
+  if (tl.duration < 55 || tl.duration > 105) notes.push(`running time ${mmss(tl.duration)} is outside the 1:00 to 1:30 window of a presenter cut (camera script: ${cameraLength(beats).words} words)`)
+  Object.assign(report, {
+    duration: tl.duration,
+    words: plan.words,
+    beats: tl.scenes.reduce((n, s) => n + (s.beats?.length ?? 0), 0),
+    sentences: plan.screened.sentences.map((s) => ({ start: s.start, end: s.end, beat: s.beat, sim: s.sim, spelling: s.spelling, heard: s.text, caption: s.caption, cut: s.drop })),
+    segments: plan.segs,
+    scenes: tl.scenes.map((s) => ({ id: s.id, start: s.start, end: s.end, beats: (s.beats ?? []).map((b) => ({ type: b.type, layout: b.layout ?? null, t: b.t })) })),
+  })
+  resolveArtifacts(tl, notes, log)
+  const texts = presenterTexts(tl)
+  await stageAndFinish({ view, tl, script: null, outDir, workDir, name, log, opt, files, notes, texts, report, overlays: plan.overlays, audio: () => mixAudio(tl, workDir, log) })
+  return { files, texts, notes }
+}
+
+/**
+ * Stage, render, assemble and QA a laid-out timeline (shared by the narrated and the presenter cut). Fills files,
+ * texts, notes and report; writes qa.json.
+ */
+export async function stageAndFinish({ view, tl, script, outDir, workDir, name, log, opt, files, notes, texts, report, overlays, audio }) {
   const stage = await startStage(tl, workDir)
   try {
     if (stage.fonts.source !== 'brand.mjs') notes.push(stage.fonts.source === 'fallback' ? 'Segoe Sans brand fonts not found in the Office cloud-font cache: rendered with Segoe UI' : 'brand.mjs reported an incomplete Segoe Sans set: fonts were loaded by scanning the cloud-font cache')
     const info = await inspectStage(stage.base)
     texts.push(...info.texts)
     const listed = new Set(info.texts.map((x) => x.text))
-    for (const x of screenTexts(script)) if (!listed.has(x.text)) texts.push(x)
+    if (script) for (const x of screenTexts(script)) if (!listed.has(x.text)) texts.push(x)
     notes.push(...info.warnings.map((w) => `layout: ${w}`), ...info.errors.map((e) => `stage error: ${e}`), ...info.problems.map((p) => `stage: ${p}`))
     report.fonts = info.fonts
 
     const finals = []
+    let clean = null
     if (opt.render && (opt.captions || opt.clean)) {
       log('video: rendering')
       const outputs = []
       if (opt.captions) outputs.push({ path: join(workDir, 'video-captions.mp4'), captions: true, out: join(outDir, `${name}.mp4`), label: 'Video with burned-in captions' })
       if (opt.clean) outputs.push({ path: join(workDir, 'video-clean.mp4'), captions: false, out: join(outDir, `${name} (no captions).mp4`), label: 'Video without captions' })
-      const overlays = tl.scenes.filter((s) => s.clip).map((s) => ({ path: s.data.path, in: s.clip.in, dur: s.clip.dur, start: s.clip.start, show: s.clip.show, hide: s.clip.hide, rect: s.clip.rect }))
       const r = await renderVideo({ base: stage.base, timeline: tl, outputs, overlays, workDir, log })
       report.render = { seconds: r.seconds, restarts: r.restarts }
       if (r.errors.length) notes.push(...r.errors.map((e) => `stage error: ${e}`))
       log('video: assembling')
-      const audio = mixAudio(tl, workDir, log)
+      const mixed = audio()
       for (const o of outputs) {
-        mux(o.path, audio.file, o.out, view.title)
+        mux(o.path, mixed.file, o.out, view.title)
         files.push({ path: o.out, kind: 'video', label: o.label })
         finals.push(o.out)
       }
+      clean = outputs.find((o) => !o.captions)?.out ?? null
     }
     for (const [i, p] of writeCaptions(tl, outDir, name).entries()) files.push({ path: p, kind: 'captions', label: i ? 'WebVTT captions' : 'SRT captions' })
+
+    // Pace: measured on the clean video (captions change on their own), else estimated from stage stills.
+    if (clean || finals.length) {
+      report.pace = { ...measurePace(clean ?? finals[0]), file: clean ?? finals[0], method: PACE_QA }
+      if (!clean) notes.push('pace measured on the captioned video (no clean render)')
+      notes.push(...paceNotes(report.pace))
+    } else if (opt.shots) {
+      log('video: pace estimate from stage stills')
+      const times = Array.from({ length: Math.floor(tl.duration) + 1 }, (_, i) => ({ t: i, label: '' }))
+      const stills = await renderShots(stage.base, times, join(workDir, 'pace'), { captions: false })
+      report.paceEstimate = { ...paceFromStills(stills.map((s) => s.file), tl.duration, workDir), method: PACE_QA }
+      notes.push(...paceNotes(report.paceEstimate, { estimate: true }))
+    }
+    if (report.pace ?? report.paceEstimate) {
+      const p = report.pace ?? report.paceEstimate
+      log(`  pace: ${p.perMinute.toFixed(1)} changes/min, longest hold ${p.longestHold.toFixed(0)}s at ${mmss(p.longestHoldAt)}`)
+    }
 
     if (opt.asr && finals.length) {
       log('video: QA on the final mix')
@@ -132,8 +242,8 @@ export async function build({ view, outDir, workDir, name, log = console.log, op
   }
 
   const f = report.final
-  notes.push(`QA: ${mmss(tl.duration)} (${tl.duration.toFixed(1)}s), ${script.words} words${f ? `, final-mix ASR content-word error ${(f.cwer * 100).toFixed(1)}%, ${f.lufs.toFixed(1)} LUFS` : ''}${report.sheets?.length ? `; contact sheets: ${report.sheets.join(', ')}` : ''}`)
+  const p = report.pace ?? report.paceEstimate
+  notes.push(`QA: ${mmss(tl.duration)} (${tl.duration.toFixed(1)}s)${report.words ? `, ${report.words} words` : ''}${f ? `, final-mix ASR content-word error ${(f.cwer * 100).toFixed(1)}%, ${f.lufs.toFixed(1)} LUFS` : ''}${p ? `, ${p.perMinute.toFixed(1)} picture changes a minute, longest hold ${p.longestHold.toFixed(0)}s` : ''}${report.sheets?.length ? `; contact sheets: ${report.sheets.join(', ')}` : ''}`)
   report.notes = notes
   writeFileSync(join(workDir, 'qa.json'), JSON.stringify(report, null, 2))
-  return { files, texts, notes }
 }

@@ -7,7 +7,8 @@ import { entityHits, entityRules, forbiddenChars, numberTokens } from './text.mj
 const NARRATIVE = /^(meta\.(title|headline|summary)|story\.|audiences\.|quotes\[\d+\]\.text|formats\.video\.(script|hook|presenter\.role)|formats\.one_pager\.accent_heading)/
 // Words the video may show at once (one idea per screen); longer on-screen text needs a `screen:` short form.
 export const SCREEN_WORDS = 14
-const words = (s) => (s.match(/[\p{L}\p{N}][\p{L}\p{N}'.,%$+~-]*/gu) ?? []).length
+/** Words on screen, as Gate A and the video planner both count them. */
+export const screenWords = (s) => (String(s ?? '').match(/[\p{L}\p{N}][\p{L}\p{N}'.,%$+~-]*/gu) ?? []).length
 // Fields that are identifiers, paths or source bookkeeping (no voice rules).
 const BOOKKEEPING = /^(sources\[|media\[\d+\]\.path|entities\[|meta\.slug|metrics\[\d+\]\.(id|source)|quotes\[\d+\]\.(id|source)|allowed_numbers)/
 
@@ -124,7 +125,7 @@ export function lintStory(loaded) {
     ['story.power_of_ci.items', (s.power_of_ci?.items ?? []).map((p) => p.screen ?? p.text)],
   ]
   for (const [path, texts] of onScreen) {
-    const long = texts.map((t, i) => [i + 1, words(t)]).filter(([, n]) => n > SCREEN_WORDS)
+    const long = texts.map((t, i) => [i + 1, screenWords(t)]).filter(([, n]) => n > SCREEN_WORDS)
     if (long.length) warnings.push({ path, message: `video shows item(s) ${long.map(([i, n]) => `${i} (${n} words)`).join(', ')} on screen: add a screen: short form of ${SCREEN_WORDS} words or fewer` })
   }
 
