@@ -5,7 +5,7 @@ Turns vetted Continuous Improvement (CI) work into Customer Zero stories in CI f
 
 | Format | Deliverables |
 |---|---|
-| Video | ~2 minute executive cut, captioned and clean MP4, SRT and VTT |
+| Video | ~2 minute executive cut (hook first, one idea per screen, real artifacts) or a 60-90 second presenter cut; captioned and clean MP4, SRT and VTT |
 | Email | Outlook draft (`.eml`, opens ready to send) and HTML preview: CVP FYI (internal), EBC follow-up (external) |
 | One-pager | CI front/back 8.5x11 success story, PDF and editable PowerPoint |
 | Deck | One-slide EBC case slide and a 5-8 slide story deck with speaker notes |
@@ -54,6 +54,9 @@ limits are in `skills/story-formats/SKILL.md`.
 
 The first video build downloads the Kokoro narration and Whisper speech models (about 1.2 GB) into
 `node_modules\@huggingface\transformers\.cache`; later builds run offline. A video takes 5 to 7 minutes per tier.
+`node src/video/cli.mjs <story.yaml> --tier internal --out <dir> --shots-only` makes the script, stills and contact
+sheets in about a minute (review those first); `--test-presenter` builds a presenter cut from a synthetic take. The
+video standard (hook, pace targets, artifacts, presenter mode) is in `skills/story-formats/SKILL.md`.
 
 ## Layout
 

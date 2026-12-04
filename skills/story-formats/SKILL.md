@@ -86,34 +86,95 @@ only check what is listed. Never put a number in renderer boilerplate; it fails 
 ## Video (`src\video`)
 
 - Makes `<Title> - Video (<tier>) vN.mp4` with burned-in captions, a `(no captions).mp4`, and `.srt` and `.vtt`
-  captions: a 1:45 to 2:15 executive cut at 1920x1080, 30 fps, -16 LUFS.
+  captions at 1920x1080, 30 fps, -16 LUFS: a narrated executive cut of about two minutes (1:45 to 2:15), or a 1:00 to
+  1:30 presenter cut when the story has a recorded take.
+
+### The video standard
+
+One standard for every CI story video, from the external explainer references (WSJ, The Economist, TED-Ed: a human
+voice over graphics and real visuals) and the team's gemba-film principles:
+
+1. **Hook first.** A question or a surprising number in the first seconds, with the label and title small on the same
+   frame. Context comes after the hook.
+2. **One idea per screen.** A card carries one statement of 14 words or fewer, one number, one method step, one unlock
+   or one quote sentence. The full sentence belongs in the narration.
+3. **Pace.** The picture changes at least 15 times a minute and never holds longer than 10 seconds (the references
+   change 20 to 50 times a minute and hold 5 to 12 seconds at most).
+4. **Real artifacts, labeled.** Slides, process maps or screenshots from the work, with a "From the work" label and a
+   caption.
+5. **Cues keyed to words.** Each card starts on the phrase that says it.
+6. **Process, not people; plain, calm language** (ci-brand voice rules).
+7. **Own words, with consent.** A practitioner's quote, clip or presenter take follows the media consent rules below.
+8. **Close on the CI lesson.**
+9. **A person watches the final file** before it is shared; contact sheets are not enough.
+
+### Narrated cut (default)
+
 - Pipeline:
-  1. The script builder picks narration lines in CI scene order (title, challenge, before, approach, unlocks, results,
-     quote, power, close) and enforces the time budget on measured audio.
-  2. Kokoro narrates each line (voice `af_heart`), and Whisper checks it.
-  3. The brand stage renders frame by frame in 4 parallel Chrome instances.
-  4. ffmpeg mixes, levels and muxes.
-  5. Whisper checks the final mix, and the build writes stills and contact sheets.
+  1. The script builder picks narration lines in CI scene order (hook, challenge, before, approach, unlocks, results,
+     quote, power, close) within the time budget.
+  2. The beat planner (`beats.mjs`) turns each scene into single-focus beats keyed to its narration.
+  3. Kokoro narrates each line (voice `af_heart`), and Whisper checks it.
+  4. The brand stage renders frame by frame in 4 parallel Chrome instances; ffmpeg mixes, levels and muxes.
+  5. QA: Whisper on the final mix, loudness, pace, stills and contact sheets.
+- Hook: `formats.video.hook` (text or tier text; placeholders keep it tier-safe). Without one, the video opens on the
+  challenge metric with the biggest gap internally and on a question externally; a note asks for an authored hook
+  when neither fits.
+- Beats: statement cards use the `screen:` short forms. A scene opens on what its first line says (never on an
+  unrelated point), a results statement that restates a hero metric is left out, and a long sentence with nothing else
+  to show gets a card of the part being said.
+- Artifacts: `formats.video.artifacts: [{ media, scene }]`. Media `kind: slide` takes a `.pptx` `path` and a `slide`
+  number; the slide is exported through PowerPoint and cached in `work\_media`. An artifact shows full frame after
+  the scene's first statement. The usual media tier rules apply, so slides tagged internal never reach the external
+  cut. Gate A cannot read text inside an image: check artifacts by eye.
 - Options:
   - `formats.video.voice` and `speed` (0.8 to 1.2).
   - `pronunciations`: written form mapped to spoken form, for a word Whisper or a listener gets wrong.
   - `clips`: media ids of `video-clip` media with `clip.in`, `clip.out` and `clip.quote` (a quote id, or the
     transcript as free text).
   - `script`: authored narration per scene, used verbatim instead of the generated lines.
+
+### Presenter cut (human-led)
+
+1. `node src/cli.mjs camera-script <story.yaml>` writes `interview\camera-script.md`: a 60 to 90 second take in five
+   beats (hook, the problem, what CI did, results, the CI lesson and the ask) in wording cleared for external use, a
+   do-not-say list (names and internal-only figures) and recording tips (landscape, eye level, plain background, a
+   one-second pause between beats, two full takes).
+2. Add the take as media (`kind: video-clip`, or `audio` for voice only) with the presenter's consent, then set
+   `formats.video.presenter: { media, name, role }`. The name must be in `entities`; the external cut shows the role.
+3. Build as usual. The build times each spoken sentence with Whisper (cuts snap to pauses), aligns it to a
+   camera-script beat and lays out speaker, split, corner inset or full-insert frames around the cards. A sentence with
+   a number outside the tier's traced set, or a name that must stay internal, is cut from picture, sound and captions
+   and reported without quoting it. A voice-only take shows a waveform card.
+- The presenter cut has hook, problem, approach, results and lesson scenes only; artifacts placed in other scenes are
+  skipped with a note.
+- QA without footage: `node src/video/cli.mjs <story.yaml> --tier internal|external --out <dir>
+  --test-presenter[=audio]` builds with a synthetic take (a TTS voice reads the camera script plus one planted
+  internal-only line over a test pattern); the external cut must drop the planted line.
+
+### QA
+
 - Standalone: `node src/video/cli.mjs <story.yaml> --tier internal|external --out <dir> [--shots-only] [--no-asr]
-  [--no-captions]`. `--shots-only` makes the script, narration, stills and contact sheets in about a minute; review
-  those before a full render.
-- QA: look at `work\<slug>\<tier>\video\sheets\sheet-*.png` and read `qa.json`. Targets: no narration line above 0.10
-  WER, final-mix content-word error under 8%, loudness within 1 LU of -16.
+  [--no-captions] [--test-clip] [--test-presenter[=audio]]`. `--shots-only` makes the script, narration, stills and
+  contact sheets in about a minute, with pace estimated from the stills; review those before a full render.
+- Look at `work\<slug>\<tier>\video\sheets\sheet-*.png` and read `qa.json`. Targets: at least 15 picture changes a
+  minute and no hold over 10 seconds (measured on the clean MP4: 1 frame a second at 43x24 grayscale, a mean difference
+  over 8 counts as a change); no narration line above 0.10 WER; final-mix content-word error under 8%; loudness
+  within 1 LU of -16.
 - Limits:
-  - Kokoro speaks about 150 to 160 words a minute, so dense stories drop optional lines; the notes list them, and
-    they stay on screen.
+  - Kokoro speaks about 150 to 160 words a minute, so dense stories drop optional lines (the notes list them). A
+    dropped line can still appear as a card, so a card may show a point the narration skips.
   - Scenes show at most 4 points or cards, 6 methods and 3 metrics.
+  - A generated question hook needs a "because" or ", so" clause in the challenge; otherwise set
+    `formats.video.hook`.
   - Captions repeat the quote text shown on the quote card.
   - A clip with a free-text transcript is genericized through the entity map, but vet its captions by hand.
+  - Presenter timing uses Whisper sentence timestamps, not word timing, and has been tested only on synthetic takes.
+    Spelled-out numbers in a take are checked as whole numbers, not ordinals or decimals.
 
 ## Media and consent (all formats)
 
 External outputs use a person's photo, clip or audio only with `consent: granted`, and other media only with
-`granted` or `not-needed`. A clip that voices a quote is only as cleared as that quote. Declined media appears in no
-output. Gate A warns when media is left out of a tier, with the reason.
+`granted` or `not-needed`. A clip that voices a quote is only as cleared as that quote, and a presenter take is the
+presenter's likeness, so the external cut needs their consent too. Declined media appears in no output. Gate A warns
+when media is left out of a tier, with the reason.
