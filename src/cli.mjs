@@ -19,8 +19,9 @@ const HELP = `CI Story Studio
   node src/cli.mjs interview <story.yaml>               15-minute interview guide for the gaps Gate A found
   node src/cli.mjs camera-script <story.yaml> [--out <file.md>]   60-90 second presenter script for a human-led video (interview/camera-script.md)
   node src/cli.mjs view <story.yaml> --tier external    Print the resolved view a renderer receives
-  node src/cli.mjs build <story.yaml> [--formats deck,onepager,email,video] [--tier internal|external|both] [--version v2] [--audience ebc|frontier|cvp] [--changed] [--force] [--out <dir>]
+  node src/cli.mjs build <story.yaml> [--formats onepager,video | all | deck,onepager,email,video] [--tier internal|external|both] [--version v2] [--audience ebc|frontier|cvp] [--changed] [--force] [--out <dir>]
                                                         Build deliverables (versioned, never overwritten) and run Gate B/C.
+                                                        Without --formats: the standard package (one-pager and video); email and deck on demand
                                                         --changed rebuilds only formats whose story.yaml inputs changed since their last build
   node src/cli.mjs vet <story.yaml> [--version v1] [--tier both]   Re-run Gate B/C on a delivered version against the current story.yaml
   node src/cli.mjs packet <story.yaml> [--version v1]   External sign-off packet (HTML + PDF) in <story>/approvals
@@ -46,6 +47,10 @@ const FORMATS = {
   email: { module: './email/index.mjs', kind: 'Email' },
   video: { module: './video/index.mjs', kind: 'Video' },
 }
+// The standard package (team review, December 2026): a short video and the two-page one-pager. Email and the deck are
+// built on demand with --formats; "all" builds every format (one-pager before email, which attaches it).
+const STANDARD = ['onepager', 'video']
+const ALL = ['deck', 'onepager', 'email', 'video']
 
 /** Output root for a tier: the story library, or --out when given. */
 const tierBase = (a, storyFile, tier) => (a.out ? resolve(a.out, tier) : join(storyDirOf(storyFile), 'outputs', tier))
@@ -92,7 +97,7 @@ const commands = {
     const gate = lintStory(loaded)
     console.log(formatLint(gate, `Gate A: ${loaded.spec.meta.slug}`))
     if (gate.errors.length) { console.error('Gate A failed: fix story.yaml before building.'); return 1 }
-    const formats = String(a.formats ?? 'deck,onepager,email,video').split(',').map((s) => s.trim()).filter(Boolean)
+    const formats = a.formats === 'all' ? ALL : a.formats ? String(a.formats).split(',').map((s) => s.trim()).filter(Boolean) : STANDARD
     for (const f of formats) if (!FORMATS[f]) { console.error(`unknown format '${f}' (use ${Object.keys(FORMATS).join(', ')})`); return 2 }
     const tiers = a.tier === 'both' || !a.tier ? TIERS : [a.tier]
     const version = a.version ?? nextVersion(a, loaded.file)

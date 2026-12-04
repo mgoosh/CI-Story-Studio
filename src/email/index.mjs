@@ -25,7 +25,7 @@ export function emailContent(view, variant, links = {}) {
     : `Thank you for the conversation. As promised, here is the Customer Zero story we discussed: how Microsoft applied Continuous Improvement to its own work. ${view.summary}`
   const story = [
     { lead: 'The challenge.', text: sentences(view.challenge.summary[0], 2) },
-    { lead: 'What CI did.', text: sentences(view.approach.summary[0], 2) },
+    { lead: 'How CI helped.', text: sentences(view.approach.summary[0], 2) },
     { lead: 'The result.', text: view.results.summary[0] ? sentences(view.results.summary[0], 1) : view.results.hero.map((m) => `${m.display} ${m.label}`).join('; ') + '.' },
   ]
   const quote = view.quotes.opening ?? view.quotes.closing ?? null

@@ -89,7 +89,7 @@ formats:
   # presenter: { media: <video-clip id>, name: "<person, in entities>", role: "<role shown externally>" } for a
   #   human-led video; write the take with: node src/cli.mjs camera-script "<this file>"
   video: { voice: af_heart }
-  deck: { case_slide: true, story_deck: true }
+  deck: { case_slide: internal, story_deck: true }
   email: { variants: [cvp-fyi, ebc-followup] }
 
 approvals:

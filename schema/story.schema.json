@@ -323,7 +323,7 @@
         "deck": {
           "type": "object", "additionalProperties": false,
           "properties": {
-            "case_slide": { "type": "boolean", "default": true },
+            "case_slide": { "oneOf": [{ "type": "boolean" }, { "const": "internal" }], "default": "internal", "description": "The one-slide EBC case study: internal (default, internal tier only), true (both tiers) or false." },
             "story_deck": { "type": "boolean", "default": true },
             "challenge_visual": { "type": "string", "description": "Media id shown in the case slide challenge panel." }
           }

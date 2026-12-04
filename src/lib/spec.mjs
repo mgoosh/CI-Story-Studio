@@ -305,7 +305,9 @@ export function viewFor(loaded, tier) {
       // hook and presenter are resolved for the tier here; renderers never read them from the raw spec.
       video: { cut: 'exec-2min', voice: 'af_heart', speed: 1.0, pronunciations: {}, clips: [], ...(fmt.video ?? {}), script: (fmt.video?.script ?? []).map((sc, i) => ({ ...sc, lines: TA(sc.lines, `formats.video.script[${i}]`) })), hook: T1(fmt.video?.hook, 'formats.video.hook'), presenter,
         artifacts: (fmt.video?.artifacts ?? []).filter((x) => MD[x.media]).map((x) => ({ media: MD[x.media], scene: x.scene })) },
-      deck: { case_slide: true, story_deck: true, ...(fmt.deck ?? {}) },
+      // The single-slide case study did not land with audiences (team review, December 2026), so it is internal-only
+      // unless the story opts in with case_slide: true.
+      deck: { story_deck: true, ...(fmt.deck ?? {}), case_slide: (fmt.deck?.case_slide ?? 'internal') === 'internal' ? !ext : Boolean(fmt.deck.case_slide) },
       onePager: { ...(fmt.one_pager ?? {}), accentHeading: T(fmt.one_pager?.accent_heading ?? '', 'formats.one_pager.accent_heading') || null },
       email: { variants: ['cvp-fyi', 'ebc-followup'], ...(fmt.email ?? {}) },
     },

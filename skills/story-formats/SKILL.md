@@ -10,9 +10,13 @@ internal and external outputs come from the same text. Build through the main CL
 vets every visible string:
 
 ```
-node src/cli.mjs build <story.yaml> --formats deck,onepager,email,video --tier both [--version vN] [--force] [--audience ebc|frontier|cvp] [--out <dir>]
+node src/cli.mjs build <story.yaml> [--formats onepager,video | all | deck,onepager,email,video] --tier both [--version vN] [--force] [--audience ebc|frontier|cvp] [--out <dir>]
 ```
 
+- The standard package is the short video plus the two-page one-pager (team review, December 2026), and a build
+  without `--formats` makes exactly that. Email and the deck are built on demand (`--formats email`, or `all`). The
+  single-slide case study did not land with audiences, so `formats.deck.case_slide` defaults to `internal` (internal
+  tier only); set it to `true` to build it externally as well.
 - Formats build tier by tier, in the order given. Put `onepager` before `email`: the email attaches the one-pager PDF
   it finds in the same version folder.
 - A version can take formats one at a time (`--formats video --version v1`). `--force` rebuilds a format that is

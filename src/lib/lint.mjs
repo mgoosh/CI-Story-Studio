@@ -15,6 +15,21 @@ const BOOKKEEPING = /^(sources\[|media\[\d+\]\.path|entities\[|meta\.slug|metric
 // Capitalized phrases that are CI or Microsoft vocabulary, not people.
 const KNOWN_PHRASES = /^(Continuous Improvement|Customer Zero|Microsoft \w+|Copilot Studio|Power Platform|Agent Builder|Azure \w+|Frontier \w+|Chief AI|Value Stream|The Challenge|Key Unlocks?|Gemba Walks?|Kaizen \w+|Success Story|Plan Do|Make the|Live Rapid|Set Clear|Design \w+|M365 \w+|Office \w+|Teams \w+|Responsible AI|Data Loss|Service Tree)$/
 
+// Phrasing that reads as machine-written (team review, December 2026): say it plainly instead.
+const AI_TELLS = [
+  /\bside[- ]quests?\b/i,
+  /\bhere (?:are|is) (?:the )?(?:two|three|four|five|\d+)\b/i,
+  /\b(?:two|three|four|five) (?:things|takeaways)\b/i,
+  /\bgame[- ]changers?\b/i,
+  /\bdelv(?:e|es|ed|ing)\b/i,
+  /\btapestry\b/i,
+  /\bseamless(?:ly)?\b/i,
+  /\bin today's\b/i,
+  /\bunlock(?:s|ed|ing)? the (?:full )?(?:power|potential)\b/i,
+]
+// CI facilitates; the team does the redesign and delivers it. A sentence that makes CI the doer of the team's work.
+const CI_TAKES_CREDIT = /\b(?:the CI team|CI practitioners|CI)\s+(?:then\s+|also\s+)?(redesigned|rebuilt|built|delivered|launched|implemented|deployed|fixed|cut|reduced|removed|automated|created|shipped|rolled out)\b/i
+
 /** Same-tier number check: numbers in text that are not in the allowed set. */
 function untraced(text, allowed) {
   return numberTokens(text.replace(PLACEHOLDER_RE, '')).filter((t) => !allowed.has(t.norm)).map((t) => t.raw)
@@ -46,6 +61,13 @@ export function lintStory(loaded) {
     if (NARRATIVE.test(path)) {
       const bad = untraced(value, views.internal.allowedNumbers)
       if (bad.length) errors.push({ path, message: `untraced number(s) ${bad.join(', ')}: use a {{metric}} placeholder or add allowed_numbers with a source` })
+      // Voice: quotes are the speaker's own words, so only the story's own text is held to these.
+      if (!/^quotes\[/.test(path)) {
+        const tell = AI_TELLS.map((re) => value.match(re)?.[0]).find(Boolean)
+        if (tell) warnings.push({ path, message: `"${tell}" reads as machine-written: say it plainly` })
+        const credit = value.match(CI_TAKES_CREDIT)
+        if (credit) warnings.push({ path, message: `"${credit[0]}" gives CI the team's work: CI facilitates, so name the team that ${credit[1]} it` })
+      }
     }
   }
 

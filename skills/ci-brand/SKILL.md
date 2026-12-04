@@ -15,7 +15,9 @@ framework) and from PPTX Builder's design system. Machine-readable values live i
 1. **Headline**: an assertion that states the result ("Low-risk agents publish in 3 days, not 29"), under 55 characters.
 2. **The challenge**: context and stakes, why it mattered then. Two or three points.
 3. **What it was like before**: the lived experience in the practitioners' own words; analogies welcome.
-4. **How CI transformed**: the CI methods actually used (below), as concrete actions, not method names alone.
+4. **How CI transformed**: the CI methods actually used (below), as concrete actions, not method names alone. Credit the
+   team: CI facilitates and the team redesigns and delivers ("In sessions CI facilitated, legal and security agreed
+   on...", "With the product team, CI practitioners traced..."), never "CI redesigned..." or "CI delivered...".
 5. **Key unlocks**: the AI, automation, policy or decision changes that made the difference (one to three).
 6. **Results**: two or three hero metrics, each traceable to a source, plus what is already delivered.
 7. **The power of CI**: one to three lessons, each a bold lead sentence plus one supporting sentence.
@@ -65,6 +67,8 @@ framework) and from PPTX Builder's design system. Machine-readable values live i
 - Plain, calm language: short sentences, no overstated words ("nightmare", "broken", "revolutionary") and no
   "this, not that" constructions unless they carry the point. Say what a problem cost in time or rework.
 - Process, not people: describe the state of the work, never blame a person or team.
+- No AI tells: no "side quest", "here are three things", "game changer", "delve", "seamless" or "unlock the power";
+  Gate A warns on them. Say what happened in the team's own terms.
 - On screen, one idea at a time: about 5-12 words per card in video; the full sentence belongs in the narration.
 - Never use em dashes, en dashes or arrow characters; use commas, colons or parentheses. Write ranges as 20-30.
 - Metric forms: 60%, >60%, 70%+, ~3 days, 5x, 6 weeks, 1.1 GW, 25K+. Spell out small counts in prose ("four teams").

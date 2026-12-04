@@ -1,14 +1,15 @@
 # CI Story Studio
 
 Turns vetted Continuous Improvement (CI) work into Customer Zero stories in CI format. One story spec per story
-(`story.yaml`) drives four formats in two tiers:
+(`story.yaml`) drives four formats in two tiers. The standard package is the video and the two-page one-pager; email
+and the deck are built on demand, and the one-slide case study is internal-only (team review, December 2026).
 
 | Format | Deliverables |
 |---|---|
 | Video | ~2 minute executive cut (hook first, one idea per screen, real artifacts) or a 60-90 second presenter cut; captioned and clean MP4, SRT and VTT |
 | Email | Outlook draft (`.eml`, opens ready to send) and HTML preview: CVP FYI (internal), EBC follow-up (external) |
 | One-pager | CI front/back 8.5x11 success story, PDF and editable PowerPoint |
-| Deck | One-slide EBC case slide and a 5-8 slide story deck with speaker notes |
+| Deck | One-slide EBC case slide (internal only by default) and a 5-8 slide story deck with speaker notes |
 
 **Internal** outputs carry exact sourced figures and names. **External** outputs carry approved rounded figures,
 role wording instead of names, consented quotes only and scrubbed metadata, and are marked
@@ -40,7 +41,8 @@ node src/cli.mjs extract "<sources>" --slug my-story  # decks, docs, transcripts
 node src/cli.mjs lint "<story.yaml>"                  # Gate A: schema, sources, numbers, names, voice
 node src/cli.mjs interview "<story.yaml>"             # 15-minute practitioner interview guide for the gaps
 node src/cli.mjs camera-script "<story.yaml>"         # 60-90 second presenter script for a human-led video
-node src/cli.mjs build "<story.yaml>" --tier both     # all formats, next version, Gate B/C report beside the outputs
+node src/cli.mjs build "<story.yaml>" --tier both     # standard package (one-pager, video), next version, Gate B/C report
+node src/cli.mjs build "<story.yaml>" --formats all --tier both   # every format (add email or deck on demand)
 node src/cli.mjs build "<story.yaml>" --changed --tier both   # after an edit: only the formats it affects, next version
 node src/cli.mjs vet "<story.yaml>" --version v1      # re-run Gate B/C on a delivered version, including hand-made files
 node src/cli.mjs packet "<story.yaml>" --version v1   # external sign-off packet (HTML and PDF)

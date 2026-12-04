@@ -29,6 +29,8 @@ Scratch text goes to `C:\tools\ci-story-studio\work\<slug>\`, never OneDrive.
 ## 3. Write story.yaml
 
 - Follow the nine beats in the ci-brand skill. Write for the ear and the eye: concrete, active, no filler.
+- Credit the team: CI facilitated, the team redesigned and delivered. Gate A warns when a sentence makes CI the doer
+  of the team's work ("the CI team redesigned...") and on phrasing that reads as machine-written ("side quest").
 - Numbers: every figure in narrative text is a `{{metric-id}}` placeholder. Each metric has `source` (`ref` plus
   `locator`), `confidence` (verified, reported, estimate) and an `external` block: `allowed`, a rounded `display`, an
   optional `label`, and a `fallback` phrase used when the metric is withheld (written so the sentence still reads, for

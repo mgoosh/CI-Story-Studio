@@ -118,6 +118,25 @@ test('Gate A caps the rendered lesson and asks for short on-screen forms', () =>
   assert.ok(r.warnings.some((w) => w.path === 'story.unlocks.items' && /item\(s\) 1 \(16 words\)/.test(w.message)))
 })
 
+test('Gate A flags machine-written phrasing and CI taking credit for the team, but not in quotes', () => {
+  const r = lintStory(mutated((s) => {
+    s.story.before.points[0] = 'Every blocker became a side quest of calls and messages'
+    s.story.approach.summary[0] = 'The CI team redesigned the intake so partners submit once.'
+    s.quotes[0].text = 'It felt like a side quest every time.'
+  }))
+  assert.ok(r.warnings.some((w) => w.path.startsWith('story.before.points') && /"side quest" reads as machine-written/.test(w.message)))
+  assert.ok(r.warnings.some((w) => w.path.startsWith('story.approach.summary') && /"The CI team redesigned" gives CI the team's work/.test(w.message)))
+  assert.ok(!r.warnings.some((w) => w.path.startsWith('quotes')), r.warnings.map((w) => w.path).join(', '))
+  assert.ok(!lintStory(mutated(() => {})).warnings.some((w) => /machine-written|team's work/.test(w.message)), 'the fixture reads clean')
+})
+
+test('the single-slide case study is internal-only unless the story opts in', () => {
+  const caseSlide = (tier, deck) => viewFor(mutated((s) => { if (deck) s.formats = { ...(s.formats ?? {}), deck } }), tier).formats.deck.case_slide
+  assert.deepEqual([caseSlide('internal'), caseSlide('external')], [true, false])
+  assert.deepEqual([caseSlide('internal', { case_slide: true }), caseSlide('external', { case_slide: true })], [true, true])
+  assert.deepEqual([caseSlide('internal', { case_slide: false }), caseSlide('external', { case_slide: false })], [false, false])
+})
+
 test('number tokens normalize hero forms', () => {
   assert.deepEqual(numberTokens('>65% faster, 4x more, $1.2M saved, 1,200 partners').map((t) => t.norm), ['65', '4', '1.2', '1200'])
   assert.equal(forbiddenChars('a \u2013 b').length, 1)
