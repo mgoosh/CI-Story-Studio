@@ -302,8 +302,9 @@ export function viewFor(loaded, tier) {
     // External outputs name a cleared contact and role only; the presenter shares contact details directly.
     contacts: (spec.contacts ?? []).filter((c) => (c.tiers ?? ['internal']).includes(tier)).map((c) => ({ name: c.name, role: c.role, email: ext ? null : c.email ?? null })),
     formats: {
-      // hook and presenter are resolved for the tier here; renderers never read them from the raw spec.
-      video: { cut: 'exec-2min', voice: 'af_heart', speed: 1.0, pronunciations: {}, clips: [], ...(fmt.video ?? {}), script: (fmt.video?.script ?? []).map((sc, i) => ({ ...sc, lines: TA(sc.lines, `formats.video.script[${i}]`) })), hook: T1(fmt.video?.hook, 'formats.video.hook'), presenter,
+      // hook and presenter are resolved for the tier here; renderers never read them from the raw spec. Speed is left
+      // unset unless the story sets it, so the pace profile's narration speed applies (video/script.mjs PACES).
+      video: { cut: 'exec-2min', voice: 'af_heart', pronunciations: {}, clips: [], ...(fmt.video ?? {}), script: (fmt.video?.script ?? []).map((sc, i) => ({ ...sc, lines: TA(sc.lines, `formats.video.script[${i}]`) })), hook: T1(fmt.video?.hook, 'formats.video.hook'), presenter,
         artifacts: (fmt.video?.artifacts ?? []).filter((x) => MD[x.media]).map((x) => ({ media: MD[x.media], scene: x.scene })) },
       // The single-slide case study did not land with audiences (team review, December 2026), so it is internal-only
       // unless the story opts in with case_slide: true.

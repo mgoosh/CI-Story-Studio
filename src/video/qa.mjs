@@ -7,6 +7,7 @@ import { join, resolve } from 'node:path'
 import { FFMPEG, editDistance, getASR, loudness, normalizeWords, probe, readAudio, tolerant } from './audio.mjs'
 
 // Pace method: 1 frame a second, downscaled to 43x24 grayscale; a change is a mean absolute difference over 8 (0-255).
+// A dissolve longer than a few frames can straddle two samples, so a run of changed seconds counts as one change.
 // References (WSJ, Economist, TED-Ed explainers) change picture 20 to 50 times a minute and hold at most 5 to 12 s.
 export const PACE_QA = { fps: 1, w: 43, h: 24, threshold: 8, minPerMinute: 15, maxHold: 10 }
 
@@ -23,7 +24,7 @@ export function paceStats(frames, { fps = PACE_QA.fps, threshold = PACE_QA.thres
     for (let k = 0; k < a.length; k++) s += Math.abs(a[k] - b[k])
     diffs.push(s / a.length)
   }
-  const times = diffs.flatMap((d, i) => (d > threshold ? [(i + 1) / fps] : []))
+  const times = diffs.flatMap((d, i) => (d > threshold && !(diffs[i - 1] > threshold) ? [(i + 1) / fps] : []))
   const dur = duration ?? frames.length / fps
   const marks = [0, ...times, dur]
   let longestHold = 0

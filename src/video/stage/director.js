@@ -17,7 +17,10 @@
   const warnings = []
   let captionsOn = new URLSearchParams(location.search).get('captions') !== '0'
   const LEAD = 0.5
-  const FADE = 0.28
+  // Beat dissolve and motion style come from the timeline's pace profile (setup): a calm pace dissolves longer and
+  // drops the overshoot on icons and figures.
+  let FADE = 0.28
+  let CALM = false
   const SAFE_BOTTOM = 905
   let SCREEN_WORDS = 14
 
@@ -30,11 +33,11 @@
     return e
   }
   // A text element whose string is reported to the vetting step (data-w names where it appears). A block is content
-  // the viewer reads as one idea, so it is held to the on-screen word limit.
+  // the viewer reads as one idea, so it is held to the on-screen word limit (or to `block` words when it is a number).
   const tx = (tag, cls, parent, text, where, block = false) => {
     const e = el(tag, cls, parent, text)
     e.dataset.w = where
-    if (block) e.dataset.block = '1'
+    if (block) e.dataset.block = typeof block === 'number' ? String(block) : '1'
     return e
   }
   const ICON = {
@@ -77,9 +80,9 @@
   }
   function pop(e, t, t0, { d = 0.65, s0 = 0.6 } = {}) {
     if (!e) return
-    const p = prog(t, t0, d)
+    const p = prog(t, t0, CALM ? d * 1.25 : d)
     e.style.opacity = easeOut(clamp(p * 1.8)).toFixed(4)
-    e.style.transform = `scale(${lerp(s0, 1, easeBack(p)).toFixed(4)})`
+    e.style.transform = `scale(${(CALM ? lerp(Math.max(s0, 0.9), 1, easeOut(p)) : lerp(s0, 1, easeBack(p))).toFixed(4)})`
   }
   function sweep(e, t, t0, d = 0.6) {
     if (!e) return
@@ -286,10 +289,10 @@
     return { tp, p: long ? ease(prog(t, tp, 0.6)) : 1 }
   }
   function iconMotion(node, t, t0, p, from, to) {
-    const k = easeBack(prog(t, t0 + 0.02, 0.6))
+    const k = CALM ? easeOut(prog(t, t0 + 0.02, 0.75)) : easeBack(prog(t, t0 + 0.02, 0.6))
     node.style.left = `${lerp(from.x, to.x, p).toFixed(2)}px`
     node.style.top = `${lerp(from.y, to.y, p).toFixed(2)}px`
-    node.style.transform = `scale(${(lerp(from.s, 1, p) * lerp(0.65, 1, k)).toFixed(4)})`
+    node.style.transform = `scale(${(lerp(from.s, 1, p) * lerp(CALM ? 0.9 : 0.65, 1, k)).toFixed(4)})`
     node.style.opacity = easeOut(clamp(prog(t, t0, 0.6) * 1.8)).toFixed(4)
   }
 
@@ -385,7 +388,8 @@
     e.insertAdjacentHTML('beforeend', QUOTE_MARK)
     const mark = e.lastElementChild
     const box = el('div', 'qt-box', e)
-    const text = tx('blockquote', 'qt-text display', box, b.text, W(S, c.i, 'text'), true)
+    // A calm pace shows a quote a sentence at a time, so a quote card may hold the pace's longer quote limit.
+    const text = tx('blockquote', 'qt-text display', box, b.text, W(S, c.i, 'text'), Math.max(SCREEN_WORDS, TL.pace?.quoteWords ?? 0))
     const d = S.data
     const who = d.name ? [d.name, d.role].filter(Boolean).join(', ') : d.attribution
     const attr = who ? tx('div', 'qt-attr', e, who, W(S, c.i, 'attribution')) : null
@@ -503,10 +507,14 @@
   function beatScene(S, { cls = '' } = {}) {
     const root = el('div', `scene beats ${cls}`)
     const host = el('div', 'beat-host', root)
+    // At a calm pace the parts of one quote stay on one side instead of flipping between light and dark cards.
+    let quoteSide = null
     const views = (S.beats ?? []).map((b, i) => {
       const build = BEAT[b.type]
       const alternating = ['statement', 'metric', 'unlock', 'power', 'quote'].includes(b.type)
-      const side = alternating ? (flip++ % 2 ? 'R' : 'L') : 'L'
+      const keep = CALM && b.type === 'quote' && quoteSide
+      const side = keep ? quoteSide : alternating ? (flip++ % 2 ? 'R' : 'L') : 'L'
+      if (b.type === 'quote') quoteSide = side
       if (!build) { warnings.push(`${S.id}: no layout for beat type '${b.type}'`); return null }
       const v = build(b, S, { i, side, layout: b.layout ?? 'full' })
       host.appendChild(v.el)
@@ -740,7 +748,8 @@
       // One idea per screen: a block of text the viewer reads at once stays within the word limit.
       for (const e of $$('[data-block]', S.view.root)) {
         const n = blockWords(e.textContent)
-        if (n > SCREEN_WORDS) warnings.push(`${e.dataset.w}: ${n} words on screen at once (limit ${SCREEN_WORDS}); add a shorter screen form`)
+        const limit = Number(e.dataset.block) > 1 ? Number(e.dataset.block) : SCREEN_WORDS
+        if (n > limit) warnings.push(`${e.dataset.w}: ${n} words on screen at once (limit ${limit}); add a shorter screen form`)
       }
     }
   }
@@ -748,6 +757,8 @@
   async function setup() {
     TL = await (await fetch('/timeline.json', { cache: 'no-store' })).json()
     SCREEN_WORDS = TL.screenWords ?? SCREEN_WORDS
+    FADE = TL.pace?.fade ?? FADE
+    CALM = !!TL.pace?.calm
     CHAPTERS = TL.scenes.filter((S) => !['hook', 'close', 'clip'].includes(S.type) && S.data?.chapter).map((S) => ({ id: S.id, start: S.start, end: S.end }))
     const host = $('#scenes')
     TL.scenes.forEach((S, i) => {

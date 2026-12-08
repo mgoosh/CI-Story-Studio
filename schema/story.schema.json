@@ -278,8 +278,9 @@
           "type": "object", "additionalProperties": false,
           "properties": {
             "cut": { "enum": ["exec-2min"], "default": "exec-2min" },
+            "pace": { "enum": ["measured", "punchy"], "default": "measured", "description": "measured (default since the December 2026 sprint review): more air between lines and scenes, cards that stay up long enough to land, artifacts long enough to read, no overshoot. punchy: the explainer pace (a new card about every three seconds) for a short social or mobile cut." },
             "voice": { "type": "string", "default": "af_heart" },
-            "speed": { "type": "number", "minimum": 0.8, "maximum": 1.2, "default": 1.0 },
+            "speed": { "type": "number", "minimum": 0.8, "maximum": 1.2, "description": "Narration speed. Defaults to the pace profile's (1.0 for both)." },
             "pronunciations": { "type": "object", "additionalProperties": { "type": "string" } },
             "clips": { "type": "array", "items": { "type": "string" }, "description": "Media ids of real interview or gemba clips to cut in." },
             "artifacts": {

@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { getASR, getTTS, pauses, probe, readAudio, speechBounds, wer, writeWav } from './audio.mjs'
-import { PACE, captionChunks, plainSpoken, syllables } from './script.mjs'
+import { PACE, captionChunks, plainSpoken, syllables, timingOf } from './script.mjs'
 
 export const SR = 24000
 export const FPS = 30
@@ -113,23 +113,24 @@ export function resolveBeats(beats = [], sc) {
   }))
 }
 
-/** Place scenes, lines, caption phrases, cues and beats on the timeline. */
+/** Place scenes, lines, caption phrases, cues and beats on the timeline (with the script's pace gaps). */
 export function layout(script, audio, clips) {
+  const P = timingOf(script.pace)
   const lines = []
   const scenes = []
   const captions = []
-  let t = PACE.leadIn
+  let t = P.leadIn
   script.scenes.forEach((s, si) => {
-    if (si > 0) t += PACE.sceneGap
+    if (si > 0) t += P.sceneGap
     const sc = { id: s.id, type: s.type, start: t, data: s.data, lines: [], cues: {} }
     if (s.type === 'clip') {
       const c = clips.get(s.id)
-      t += PACE.clipPre
+      t += P.clipPre
       sc.clip = { start: r3(t), dur: c.dur, in: c.in, hasAudio: c.hasAudio, rect: CLIP_RECT }
       for (const ch of c.chunks) captions.push({ text: ch.text, start: r3(t + ch.from), end: r3(t + ch.to), clip: s.id })
-      t += c.dur + PACE.clipPost
+      t += c.dur + P.clipPost
     } else if (!s.lines.length && s.type !== 'close') {
-      t += s.type === 'hook' ? 3.5 : PACE.silentHold
+      t += s.type === 'hook' ? 3.5 : P.silentHold
     }
     for (const l of s.lines) {
       t += l.pre
@@ -148,7 +149,7 @@ export function layout(script, audio, clips) {
       }
       lines.push(entry)
       sc.lines.push({ id: l.id, start: entry.start, end: entry.end })
-      t += a.dur + l.post + PACE.gap
+      t += a.dur + l.post + P.gap
     }
     t += s.post ?? 0
     sc.start = r3(sc.start)
@@ -157,7 +158,7 @@ export function layout(script, audio, clips) {
   })
   const last = scenes.at(-1)
   // A narrated close (the CI lesson) holds briefly after its last word; a silent close holds a few seconds.
-  const end = last.type === 'close' ? (last.lines.length ? t - PACE.gap + PACE.tail : last.start + PACE.closeHold) : t + PACE.tail
+  const end = last.type === 'close' ? (last.lines.length ? t - P.gap + P.tail : last.start + P.closeHold) : t + P.tail
   const duration = Math.ceil(end * FPS) / FPS
   scenes.forEach((s, i) => (s.end = r3(i + 1 < scenes.length ? scenes[i + 1].start : duration)))
   // A clip shows its first frame once its frame has animated in, and holds its last frame until the next scene
@@ -171,7 +172,7 @@ export async function narrate(script, { workDir, log = console.log }) {
   const audio = await synthesize(script, { workDir, log })
   const clips = clipInfo(script)
   const tl = layout(script, audio, clips)
-  const timeline = { ...tl, tier: script.tier, marker: script.marker, label: script.label, voice: script.voice, speed: script.speed }
+  const timeline = { ...tl, tier: script.tier, marker: script.marker, label: script.label, voice: script.voice, speed: script.speed, pace: script.pace ?? null }
   const track = new Float32Array(Math.ceil(timeline.duration * SR))
   for (const l of timeline.lines) track.set(audio.get(l.id).samples, Math.round(l.start * SR))
   writeWav(join(workDir, 'narration.wav'), track, SR)

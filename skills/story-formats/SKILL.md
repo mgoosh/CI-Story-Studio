@@ -102,8 +102,9 @@ voice over graphics and real visuals) and the team's gemba-film principles:
    frame. Context comes after the hook.
 2. **One idea per screen.** A card carries one statement of 14 words or fewer, one number, one method step, one unlock
    or one quote sentence. The full sentence belongs in the narration.
-3. **Pace.** The picture changes at least 15 times a minute and never holds longer than 10 seconds (the references
-   change 20 to 50 times a minute and hold 5 to 12 seconds at most).
+3. **Pace.** `formats.video.pace` picks the profile (see below). The default, `measured`, keeps each card up long
+   enough to land; `punchy` is the explainer pace of the references (they change 20 to 50 times a minute and hold 5
+   to 12 seconds at most).
 4. **Real artifacts, labeled.** Slides, process maps or screenshots from the work, with a "From the work" label and a
    caption.
 5. **Cues keyed to words.** Each card starts on the phrase that says it.
@@ -135,7 +136,14 @@ voice over graphics and real visuals) and the team's gemba-film principles:
   the scene's first statement. The usual media tier rules apply, so slides tagged internal never reach the external
   cut. Gate A cannot read text inside an image: check artifacts by eye.
 - Options:
-  - `formats.video.voice` and `speed` (0.8 to 1.2).
+  - `formats.video.pace`: `measured` (default) or `punchy`.
+    - `measured` (December 2026 sprint review: the explainer pace read as "a little too punchy" for an executive
+      story): a card stays up at least about 3.5 seconds and a real artifact about 6.5 seconds, so a statement that
+      would cut in sooner is left out (the narration still says it); a quote shows a sentence at a time on one side;
+      lines and scenes get a little more air; dissolves are longer and icons and figures settle without overshoot.
+      The voice keeps its natural speed so two minutes still carry every CI beat.
+    - `punchy`: a new card about every three seconds, for a short social or mobile cut.
+  - `formats.video.voice` and `speed` (0.8 to 1.2; default 1.0).
   - `pronunciations`: written form mapped to spoken form, for a word Whisper or a listener gets wrong. Spell numbers
     out in a spoken form (`FY26: F Y twenty-six`): Gate B traces digits in the spoken narration too, so `F Y 26`
     fails as an untraced 26.
@@ -166,14 +174,18 @@ voice over graphics and real visuals) and the team's gemba-film principles:
 - Standalone: `node src/video/cli.mjs <story.yaml> --tier internal|external --out <dir> [--shots-only] [--no-asr]
   [--no-captions] [--test-clip] [--test-presenter[=audio]]`. `--shots-only` makes the script, narration, stills and
   contact sheets in about a minute, with pace estimated from the stills; review those before a full render.
-- Look at `work\<slug>\<tier>\video\sheets\sheet-*.png` and read `qa.json`. Targets: at least 15 picture changes a
-  minute and no hold over 10 seconds (measured on the clean MP4: 1 frame a second at 43x24 grayscale, a mean difference
-  over 8 counts as a change); no narration line above 0.10 WER; final-mix content-word error under 8%; loudness
-  within 1 LU of -16.
+- Look at `work\<slug>\<tier>\video\sheets\sheet-*.png` and read `qa.json`. Pace targets come from the profile:
+  `measured` at least 6 picture changes a minute and no hold over 16 seconds, `punchy` at least 15 and no hold over 10
+  (measured on the clean MP4: 1 frame a second at 43x24 grayscale, a mean difference over 8 counts as a change, and a
+  run of changed seconds counts once, since a dissolve can straddle two samples). On that measure the Agents, Unlocked
+  v3 cut (punchy) changed 14.4 times a minute; the measured cut of the same story about 10.6. Other targets: no
+  narration line above 0.10 WER; final-mix content-word error under 8%; loudness within 1 LU of -16.
 - Limits:
   - Kokoro speaks about 150 to 160 words a minute, so dense stories drop optional lines (the notes list them). A
     dropped line can still appear as a card, so a card may show a point the narration skips.
   - Scenes show at most 4 points or cards, 6 methods and 3 metrics.
+  - At the measured pace a dropped statement leaves the card before it up while the narration moves on, so a card
+    can stay on a point for a sentence after it.
   - A generated question hook needs a "because" or ", so" clause in the challenge; otherwise set
     `formats.video.hook`.
   - Captions repeat the quote text shown on the quote card.

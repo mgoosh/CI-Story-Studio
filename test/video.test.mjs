@@ -6,7 +6,7 @@ import { SCREEN_WORDS, planBeats, screenParts, screenWords } from '../src/video/
 import { cameraBeats } from '../src/video/camera-script.mjs'
 import { alignSentences, presenterTexts, presenterTimeline, screenTake } from '../src/video/presenter.mjs'
 import { paceStats } from '../src/video/qa.mjs'
-import { BUDGET, buildScript, captionChunks, hookFor, screenTexts, sentences, spoken } from '../src/video/script.mjs'
+import { BUDGET, PACES, buildScript, captionChunks, hookFor, screenTexts, sentences, spoken } from '../src/video/script.mjs'
 import { plantedLine, withPresenter } from '../src/video/testclip.mjs'
 
 const FIXTURE = fileURLToPath(new URL('../fixtures/contoso/story.yaml', import.meta.url))
@@ -122,7 +122,8 @@ test('every block of text on screen stays within the word limit, using the short
   for (const s of Object.values(scripts)) {
     for (const sc of s.scenes) {
       for (const b of sc.beats) {
-        for (const t of [b.text, b.lead, ...(b.parts ?? [])].filter(Boolean)) assert.ok(screenWords(t) <= SCREEN_WORDS, `${s.tier} ${sc.id} ${b.type}: ${t}`)
+        // A calm pace shows a quote a sentence at a time (the pace's quote limit); everything else keeps the screen limit.
+        for (const t of [b.text, b.lead, ...(b.parts ?? [])].filter(Boolean)) assert.ok(screenWords(t) <= (b.type === 'quote' ? s.pace.quoteWords : SCREEN_WORDS), `${s.tier} ${sc.id} ${b.type}: ${t}`)
         if (['stat', 'metric'].includes(b.type)) assert.ok(screenWords(b.label) <= 8, b.label)
       }
     }
@@ -178,11 +179,39 @@ test('a challenge point keeps its card when the narration never says its figure'
   const extra = { id: 'handoffs', display: '7 handoffs', label: 'per application', kind: 'count' }
   const point = 'Partners waited through 7 handoffs across four teams'
   const ch = views.internal.challenge
-  const v = { ...views.internal, challenge: { ...ch, metrics: [extra, ...ch.metrics], points: [point, ...ch.points], screenPoints: [point, ...(ch.screenPoints ?? ch.points)] } }
+  // The explainer pace shows every point; a measured pace may leave a point's card out for time (tested below).
+  const v = { ...views.internal, formats: { ...views.internal.formats, video: { ...views.internal.formats.video, pace: 'punchy' } }, challenge: { ...ch, metrics: [extra, ...ch.metrics], points: [point, ...ch.points], screenPoints: [point, ...(ch.screenPoints ?? ch.points)] } }
   const challenge = buildScript(v).scenes.find((x) => x.type === 'challenge')
   const shown = challenge.beats.map((b) => b.text ?? b.display).join(' | ')
   assert.ok(challenge.beats.some((b) => b.type === 'statement' && b.text === point), shown)
   assert.ok(!challenge.beats.some((b) => b.display === '7 handoffs'), shown)
+})
+
+test('a measured pace keeps each card up long enough to land and every figure, and lets an artifact follow the opening card', () => {
+  const lines = [
+    { text: 'Makers waited weeks for approvals built for software products.', chunks: ['Makers waited weeks for approvals', 'built for software products.'] },
+    { text: 'Every agent went through up to nine reviews, and 94% saw no use.', chunks: ['Every agent went through up to nine reviews,', 'and 94% saw no use.'] },
+    { text: 'Nobody could say which review mattered.', chunks: ['Nobody could say which review mattered.'] },
+  ]
+  const items = {
+    pool: ['Makers waited weeks for approvals', 'Up to nine reviews for every agent', 'Nobody could say which review mattered'].map((text) => ({ type: 'statement', text })),
+    anchored: [{ needle: '94%', beat: { type: 'stat', display: '94%' } }],
+    artifacts: [{ type: 'artifact', media: { mediaId: 'journey-map' } }],
+  }
+  const dur = (c) => 0.4 * c.split(' ').length
+  const punchy = planBeats(lines, items, { dur })
+  const { hold, gap } = PACES.measured
+  const calm = planBeats(lines, items, { dur, gap, hold })
+  assert.deepEqual(punchy.beats.map((b) => b.type), ['statement', 'artifact', 'statement', 'stat', 'statement'])
+  assert.deepEqual(calm.beats.map((b) => b.type), ['statement', 'artifact', 'stat'])
+  assert.equal(calm.beats[0].text, 'Makers waited weeks for approvals')
+  assert.ok(calm.beats[1].at - calm.beats[0].at >= hold.min, 'the opening card holds before the artifact replaces it')
+  // The default story pace is measured: more air between lines and fewer cards than the explainer pace.
+  const count = (s) => s.scenes.reduce((n, x) => n + x.beats.length, 0)
+  const fast = buildScript({ ...views.internal, formats: { ...views.internal.formats, video: { ...views.internal.formats.video, pace: 'punchy' } } })
+  assert.deepEqual([scripts.internal.pace.name, fast.pace.name], ['measured', 'punchy'])
+  assert.ok(scripts.internal.pace.gap > fast.pace.gap && scripts.internal.pace.sceneGap > fast.pace.sceneGap)
+  assert.ok(count(scripts.internal) < count(fast), `${count(scripts.internal)} cards measured, ${count(fast)} punchy`)
 })
 
 test('pace counts picture changes a minute and the longest hold on 43x24 grayscale frames', () => {
@@ -194,6 +223,8 @@ test('pace counts picture changes a minute and the longest hold on 43x24 graysca
   assert.equal(p.changes, 12, 'flickers and a difference of exactly 8 are not changes')
   assert.equal(p.perMinute, 12)
   assert.deepEqual([p.longestHold, p.longestHoldAt], [12, 48])
+  // A dissolve that straddles two samples is one picture change, not two.
+  assert.equal(paceStats([frame(0), frame(0), frame(60), frame(120), frame(120)]).changes, 1)
 })
 
 test('spoken sentences align to the camera-script beats in order; a stray sentence joins the beat before it', () => {

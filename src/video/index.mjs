@@ -68,12 +68,13 @@ export function resolveArtifacts(timeline, notes, log = console.log) {
   }
 }
 
-/** Notes for a pace measurement: picture changes a minute and the longest hold, against the targets. */
-export function paceNotes(p, { estimate = false } = {}) {
+/** Notes for a pace measurement: picture changes a minute and the longest hold, against the pace profile's targets. */
+export function paceNotes(p, { estimate = false, targets = null } = {}) {
+  const Q = { ...PACE_QA, ...(targets ?? {}) }
   const what = estimate ? 'pace (estimate from stage stills)' : 'pace'
   const out = [`${what}: ${p.perMinute.toFixed(1)} picture changes a minute, longest hold ${p.longestHold.toFixed(0)}s at ${mmss(p.longestHoldAt)}`]
-  if (p.perMinute < PACE_QA.minPerMinute) out.push(`${what} is below ${PACE_QA.minPerMinute} picture changes a minute: add screen forms, artifacts or shorter narration lines`)
-  if (p.longestHold > PACE_QA.maxHold) out.push(`${what}: the picture holds ${p.longestHold.toFixed(0)}s from ${mmss(p.longestHoldAt)} (over ${PACE_QA.maxHold}s)`)
+  if (p.perMinute < Q.minPerMinute) out.push(`${what} is below ${Q.minPerMinute} picture changes a minute: add screen forms, artifacts or shorter narration lines`)
+  if (p.longestHold > Q.maxHold) out.push(`${what}: the picture holds ${p.longestHold.toFixed(0)}s from ${mmss(p.longestHoldAt)} (over ${Q.maxHold}s)`)
   return out
 }
 
@@ -99,7 +100,7 @@ export async function build({ view, outDir, workDir, name, log = console.log, op
   if (script.dropped.length) notes.push(`budget: dropped ${script.dropped.length} optional narration line(s) (${script.dropped.map((d) => d.id).join(', ')})`)
   if (tl.duration < BUDGET.minSeconds || tl.duration > BUDGET.maxSeconds) notes.push(`running time ${mmss(tl.duration)} is outside the 1:45 to 2:15 window`)
   const beats = tl.scenes.reduce((n, s) => n + (s.beats?.length ?? 0), 0)
-  Object.assign(report, { duration: tl.duration, words: script.words, wpm: nar.stats.wpm, hook: script.hook, beats, dropped: script.dropped, scenes: tl.scenes.map((s) => ({ id: s.id, start: s.start, end: s.end, beats: (s.beats ?? []).map((b) => ({ type: b.type, t: b.t })) })) })
+  Object.assign(report, { duration: tl.duration, words: script.words, wpm: nar.stats.wpm, paceProfile: script.pace?.name ?? null, speed: script.speed, hook: script.hook, beats, dropped: script.dropped, scenes: tl.scenes.map((s) => ({ id: s.id, start: s.start, end: s.end, beats: (s.beats ?? []).map((b) => ({ type: b.type, t: b.t })) })) })
   resolveArtifacts(tl, notes, log)
 
   if (opt.asr) {
@@ -196,17 +197,20 @@ export async function stageAndFinish({ view, tl, script, outDir, workDir, name, 
     }
     for (const [i, p] of writeCaptions(tl, outDir, name).entries()) files.push({ path: p, kind: 'captions', label: i ? 'WebVTT captions' : 'SRT captions' })
 
-    // Pace: measured on the clean video (captions change on their own), else estimated from stage stills.
+    // Pace: measured on the clean video (captions change on their own), else estimated from stage stills, against the
+    // targets of the story's pace profile.
+    const targets = tl.pace?.qa ?? null
+    const method = { ...PACE_QA, ...(targets ?? {}), profile: tl.pace?.name ?? null }
     if (clean || finals.length) {
-      report.pace = { ...measurePace(clean ?? finals[0]), file: clean ?? finals[0], method: PACE_QA }
+      report.pace = { ...measurePace(clean ?? finals[0]), file: clean ?? finals[0], method }
       if (!clean) notes.push('pace measured on the captioned video (no clean render)')
-      notes.push(...paceNotes(report.pace))
+      notes.push(...paceNotes(report.pace, { targets }))
     } else if (opt.shots) {
       log('video: pace estimate from stage stills')
       const times = Array.from({ length: Math.floor(tl.duration) + 1 }, (_, i) => ({ t: i, label: '' }))
       const stills = await renderShots(stage.base, times, join(workDir, 'pace'), { captions: false })
-      report.paceEstimate = { ...paceFromStills(stills.map((s) => s.file), tl.duration, workDir), method: PACE_QA }
-      notes.push(...paceNotes(report.paceEstimate, { estimate: true }))
+      report.paceEstimate = { ...paceFromStills(stills.map((s) => s.file), tl.duration, workDir), method }
+      notes.push(...paceNotes(report.paceEstimate, { estimate: true, targets }))
     }
     if (report.pace ?? report.paceEstimate) {
       const p = report.pace ?? report.paceEstimate

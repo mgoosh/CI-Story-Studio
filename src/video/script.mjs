@@ -4,12 +4,32 @@
 // form used as the ASR reference (`plain`), caption chunks and reveal cues; each beat names the cue it starts on.
 import { LABELS, copyright } from '../lib/brand.mjs'
 import { numberTokens, squash, wordCount } from '../lib/text.mjs'
-import { LABEL, coverage, iconFor, planBeats, screenParts, screenWords, shortLabel, similarity, SCREEN_WORDS } from './beats.mjs'
+import { HOLD, LABEL, coverage, iconFor, planBeats, screenParts, screenWords, shortLabel, similarity, SCREEN_WORDS } from './beats.mjs'
 
 export const ORDER = ['hook', 'challenge', 'before', 'approach', 'unlocks', 'results', 'quote', 'power', 'close']
 // leadIn: narration starts this soon after the first frame. tail: hold after the last line; closeHold: a silent close.
 export const PACE = { leadIn: 0.35, gap: 0.32, sceneGap: 0.6, tail: 2.6, closeHold: 4, syllablesPerSecond: 4.45, clipPre: 0.8, clipPost: 0.6, silentHold: 4 }
 export const BUDGET = { maxWords: 300, targetSeconds: 128, minSeconds: 105, maxSeconds: 135 }
+
+// Pace profiles (formats.video.pace). The first cuts copied the explainer references (a new card about every three
+// seconds), which the December 2026 sprint review found a little too punchy for an executive story. `measured`, the
+// default, leaves a little more air between lines and scenes, keeps each card up long enough to land and a real
+// artifact long enough to read, and moves without overshoot; the voice keeps its natural speed, so the two minutes
+// still carry every CI beat. `punchy` keeps the explainer pace for a short social or mobile cut. gap and sceneGap
+// override PACE; hold drives the beat planner; fade and calm drive the stage; quoteWords caps a quote card (a calm cut
+// shows a quote a sentence at a time); qa sets the pace targets the build reports against.
+export const PACES = {
+  measured: { speed: 1, gap: 0.45, sceneGap: 0.9, hold: { max: 9, min: 3.4, artifact: 6.5, tail: 1, thin: true }, fade: 0.55, calm: true, quoteWords: 24, qa: { minPerMinute: 6, maxHold: 16 } },
+  punchy: { speed: 1, gap: PACE.gap, sceneGap: PACE.sceneGap, hold: HOLD, fade: 0.28, calm: false, quoteWords: SCREEN_WORDS, qa: { minPerMinute: 15, maxHold: 10 } },
+}
+export const DEFAULT_PACE = 'measured'
+/** A pace profile by name, with its name; a missing or unknown name gets the default. */
+export function paceFor(name) {
+  const key = PACES[name] ? name : DEFAULT_PACE
+  return { name: key, ...PACES[key] }
+}
+/** What the narration timeline, the stage and the pace QA need from a profile (scripts and timelines carry it). */
+export const paceSummary = (p) => ({ name: p.name, gap: p.gap, sceneGap: p.sceneGap, fade: p.fade, calm: p.calm, quoteWords: p.quoteWords, qa: p.qa })
 export const CAPTION = { max: 58, min: 12 }
 const REQUIRED = 100
 
@@ -429,22 +449,26 @@ function finishLine(line, id, rules) {
   }
 }
 
-/** Estimated running time of a script (seconds). */
-export function estimateScript(scenes, speed = 1) {
-  let t = PACE.leadIn
+/** PACE with a profile's line and scene gaps. */
+export const timingOf = (pace) => (pace ? { ...PACE, gap: pace.gap ?? PACE.gap, sceneGap: pace.sceneGap ?? PACE.sceneGap } : PACE)
+
+/** Estimated running time of a script (seconds), with a pace profile's gaps when given. */
+export function estimateScript(scenes, speed = 1, pace = null) {
+  const P = timingOf(pace)
+  let t = P.leadIn
   scenes.forEach((s, i) => {
-    if (i > 0) t += PACE.sceneGap
+    if (i > 0) t += P.sceneGap
     if (s.type === 'clip') {
       const d = s.data.out != null ? s.data.out - s.data.in : 15
-      t += PACE.clipPre + d + PACE.clipPost
+      t += P.clipPre + d + P.clipPost
       return
     }
-    if (!s.lines.length && s.type !== 'close') t += s.type === 'hook' ? 3.5 : PACE.silentHold
-    for (const l of s.lines) t += l.pre + estimateSeconds(l.say ?? spoken(l.text), speed) + l.post + PACE.gap
+    if (!s.lines.length && s.type !== 'close') t += s.type === 'hook' ? 3.5 : P.silentHold
+    for (const l of s.lines) t += l.pre + estimateSeconds(l.say ?? spoken(l.text), speed) + l.post + P.gap
     t += s.post ?? 0
   })
   const last = scenes.at(-1)
-  return t + (last?.type === 'close' && !last.lines.length ? PACE.closeHold : PACE.tail)
+  return t + (last?.type === 'close' && !last.lines.length ? P.closeHold : P.tail)
 }
 
 const scriptWords = (scenes) => scenes.reduce((n, s) => n + s.lines.reduce((m, l) => m + wordCount(l.text), 0), 0)
@@ -543,7 +567,7 @@ function sceneBeats(s, view, ctx) {
       const qi = lines.findIndex((l) => l.cues?.quote != null)
       const q = view.quotes.opening
       if (qi >= 0 && q) {
-        const parts = screenParts(q.text)
+        const parts = screenParts(q.text, ctx.quoteWords ?? SCREEN_WORDS)
         partSlots(lines[qi], parts).forEach((p, j) => beats.push({ type: 'quote', text: parts[j], part: j, li: qi, ...p }))
       }
       return { beats }
@@ -551,7 +575,7 @@ function sceneBeats(s, view, ctx) {
     default: {
       const arts = ctx.artifacts.filter((a) => a.scene === s.type).map(artifactBeat)
       const dur = (c) => estimateSeconds(spoken(c, null, ctx.rules), ctx.speed)
-      return planBeats(lines, { ...sceneItems(s, view, ctx), artifacts: arts }, { dur, gap: ctx.gap ?? PACE.gap })
+      return planBeats(lines, { ...sceneItems(s, view, ctx), artifacts: arts }, { dur, gap: ctx.gap ?? PACE.gap, hold: ctx.hold ?? HOLD })
     }
   }
 }
@@ -596,7 +620,8 @@ export function buildScript(view, { maxWords = BUDGET.maxWords, targetSeconds = 
   const notes = []
   const hook = hookFor(view)
   notes.push(...hook.notes)
-  const ctx = { hook, rules, speed: v.speed ?? 1, artifacts: [...(v.artifacts ?? [])] }
+  const pace = paceFor(v.pace)
+  const ctx = { hook, rules, speed: v.speed ?? pace.speed, gap: pace.gap, hold: pace.hold, quoteWords: pace.quoteWords, artifacts: [...(v.artifacts ?? [])] }
   const corpus = JSON.stringify([view.summary, view.challenge, view.before, view.approach, view.unlocks, view.results.summary, view.powerOfCi, view.next])
   const authored = (v.script ?? []).filter((s) => s && s.scene)
   let scenes
@@ -666,7 +691,7 @@ export function buildScript(view, { maxWords = BUDGET.maxWords, targetSeconds = 
   // Budget: drop the lowest-priority optional lines (later lines first on ties) until words and time fit.
   const dropped = []
   const speed = ctx.speed
-  const over = () => scriptWords(scenes) > maxWords || estimateScript(scenes, speed) > targetSeconds
+  const over = () => scriptWords(scenes) > maxWords || estimateScript(scenes, speed, pace) > targetSeconds
   while (over()) {
     let pick = null
     scenes.forEach((s, si) => s.lines.forEach((l, li) => {
@@ -674,7 +699,7 @@ export function buildScript(view, { maxWords = BUDGET.maxWords, targetSeconds = 
       if (!pick || l.priority < pick.l.priority || (l.priority === pick.l.priority && si * 100 + li > pick.si * 100 + pick.li)) pick = { s, l, si, li }
     }))
     if (!pick) {
-      notes.push(`script is over budget (${scriptWords(scenes)} words, about ${Math.round(estimateScript(scenes, speed))}s) with only required lines left`)
+      notes.push(`script is over budget (${scriptWords(scenes)} words, about ${Math.round(estimateScript(scenes, speed, pace))}s) with only required lines left`)
       break
     }
     const group = pick.l.group
@@ -694,11 +719,12 @@ export function buildScript(view, { maxWords = BUDGET.maxWords, targetSeconds = 
     label: view.label,
     voice: v.voice ?? 'af_heart',
     speed,
+    pace: paceSummary(pace),
     authored: authored.length > 0,
     hook: { source: hook.source, kind: hook.kind },
     scenes: scenes.map((s) => ({ id: s.id, type: s.type, data: s.data, lines: s.lines, post: s.post ?? 0, beats: s.beats ?? [] })),
     words,
-    estSeconds: Math.round(estimateScript(scenes, speed) * 10) / 10,
+    estSeconds: Math.round(estimateScript(scenes, speed, pace) * 10) / 10,
     dropped,
     notes,
   }

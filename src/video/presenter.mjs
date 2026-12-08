@@ -14,7 +14,7 @@ import { FORBIDDEN, entityHits, entityRules, normalizeNumber, numberTokens, squa
 import { getASR, pauses, probe, readAudio, speechBounds, wer, writeWav } from './audio.mjs'
 import { LABEL, screenParts, screenWords, similarity, splitSentences } from './beats.mjs'
 import { FPS, SIZE, chunkTimes, resolveBeats } from './narrate.mjs'
-import { PACE, attachBeats, captionChunks, hookFor, plainSpoken, pronunciationRules, sceneData } from './script.mjs'
+import { PACE, attachBeats, captionChunks, hookFor, paceFor, paceSummary, plainSpoken, pronunciationRules, sceneData } from './script.mjs'
 
 export const AUDIO_RATE = 48000
 const ASR_RATE = 16000
@@ -372,8 +372,9 @@ export function presenterTimeline(view, take, screened, { kind = 'video-clip', n
       }
     })
   }
-  // Beats planned on the measured speech, as in the narrated cut.
-  const ctx = { hook, rules, speed: 1, gap: 0, artifacts: [...(view.formats?.video?.artifacts ?? [])] }
+  // Beats planned on the measured speech, as in the narrated cut, with the story's pace holds.
+  const pace = paceFor(view.formats?.video?.pace)
+  const ctx = { hook, rules, speed: 1, gap: 0, hold: pace.hold, artifacts: [...(view.formats?.video?.artifacts ?? [])] }
   attachBeats(scenes, view, ctx, notes)
   for (const s of scenes) for (const b of s.beats ?? []) if (b.type === 'metric' && shown[b.index]) b.display = shown[b.index]
 
@@ -414,7 +415,7 @@ export function presenterTimeline(view, take, screened, { kind = 'video-clip', n
     ownWords: kind === 'audio' ? LABEL.ownWords : null,
     rects: PRESENTER_RECTS,
   }
-  const timeline = { duration, fps: FPS, size: SIZE, lines, scenes: tlScenes, captions, presenter, tier: view.tier, marker: view.marker ?? null, label: view.label }
+  const timeline = { duration, fps: FPS, size: SIZE, lines, scenes: tlScenes, captions, presenter, tier: view.tier, marker: view.marker ?? null, label: view.label, pace: paceSummary(pace) }
   const overlays = kind === 'audio' ? [] : presenterOverlays(timeline, segs, media.path)
   return { timeline, overlays, segs }
 }

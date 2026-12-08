@@ -7,8 +7,11 @@ import { numberTokens, squash } from '../lib/text.mjs'
 
 export { SCREEN_WORDS, screenWords }
 
-// Seconds (estimated) a beat should hold at most before the planner looks for another, and at least.
-export const HOLD = { max: 4.4, min: 1.6 }
+// Seconds (estimated) a beat should hold at most before the planner looks for another, and at least. This is the
+// explainer pace (the `punchy` profile); the script builder passes the story's pace profile (script.mjs PACES).
+// artifact: the least a real artifact holds before a statement may replace it; tail: how long the last card of a
+// scene stays up after the narration ends; thin: leave out statements that would break those holds.
+export const HOLD = { max: 4.4, min: 1.6, artifact: 1.6, tail: 0, thin: false }
 
 // Fixed on-screen labels (no numbers, so they never trip number tracing).
 export const LABEL = {
@@ -276,13 +279,23 @@ export function planBeats(lines, items, { dur, gap = 0.32, hold = HOLD } = {}) {
     else if (first > 0) { taken[0] = taken[first]; taken[first] = null }
   }
 
-  // 6. Real artifacts follow the scene's first statement.
+  // 6. Real artifacts follow the scene's first statement. At a calm pace (hold.thin) that statement keeps hold.min
+  //    first: the artifact takes the first phrase that late, in place of a later statement if it must.
   for (const a of items.artifacts ?? []) {
     const order = taken.map((b, k) => (b ? k : -1)).filter((k) => k >= 0)
     const anchor = order.find((k) => taken[k].type === 'statement') ?? order[0] ?? -1
     const nextBeat = order.find((k) => k > anchor) ?? slots.length
+    const t0 = anchor >= 0 ? slots[anchor].t : 0
     let k = -1
-    for (let j = anchor + 1; j < nextBeat; j++) if (free(j) && slots[j].t - (anchor >= 0 ? slots[anchor].t : 0) >= hold.min) { k = j; break }
+    for (let j = anchor + 1; j < nextBeat; j++) if (free(j) && slots[j].t - t0 >= hold.min) { k = j; break }
+    if (k < 0 && hold.thin) {
+      const hard = order.find((x) => x > anchor && taken[x].type !== 'statement') ?? slots.length
+      for (let j = anchor + 1; j < hard && k < 0; j++) {
+        if (slots[j].t - t0 < hold.min || !(free(j) || taken[j].type === 'statement')) continue
+        taken[j] = null
+        k = j
+      }
+    }
     if (k < 0) k = nextFree(anchor + 1)
     if (k < 0 || !put(k, a)) unplaced.push(a)
   }
@@ -330,6 +343,26 @@ export function planBeats(lines, items, { dur, gap = 0.32, hold = HOLD } = {}) {
         if (part) did = put(part.k, { type: 'statement', text: part.text })
       }
       if (!did) break
+    }
+  }
+
+  // 8. A calm pace (hold.thin) keeps each card up long enough to land. A statement that would replace the card before
+  //    it within hold.min seconds (hold.artifact after a real artifact), or give way to the next card or the end of the
+  //    scene that soon, is left out; the narration still says it. The opening card and every other kind of beat stay.
+  if (hold.thin) {
+    const placed = () => taken.map((b, k) => (b ? k : -1)).filter((k) => k >= 0)
+    const first = placed()[0]
+    const optional = (k) => k !== first && taken[k].type === 'statement'
+    let last = null
+    for (const k of placed()) {
+      const need = last == null ? 0 : taken[last].type === 'artifact' ? hold.artifact : hold.min
+      if (last != null && optional(k) && slots[k].t - slots[last].t < need) { taken[k] = null; continue }
+      last = k
+    }
+    let next = end + (hold.tail ?? 0)
+    for (const k of placed().reverse()) {
+      if (optional(k) && next - slots[k].t < hold.min) { taken[k] = null; continue }
+      next = slots[k].t
     }
   }
 
