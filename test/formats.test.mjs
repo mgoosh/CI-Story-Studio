@@ -105,6 +105,23 @@ test('email variants follow the tier and report every visible string', () => {
   assert.ok(follow.includes(external.marker) && follow.includes('>65%') && !follow.includes('Adele'))
 })
 
+test('a brand theme swaps colors, gradients, art and slide roles, and the default theme stays exactly as it was', async () => {
+  const brand = await import('../src/lib/brand.mjs')
+  const before = { css: brand.cssVars(), slide: brand.slideColors(), hero: brand.brandArt('hero') }
+  assert.equal(brand.activeTheme(), 'sunset')
+  assert.deepEqual([before.hero, before.slide.bg, before.slide.title, before.slide.card], ['hero-art-cropped.jpg', '#FFFFFF', '#73262F', '#FDF0F0'])
+  try {
+    brand.applyTheme('dark')
+    assert.deepEqual([brand.C.burgundy, brand.C.heroText, brand.brandArt('hero'), brand.brandArt('logoOnHero'), brand.brandArt('heroVideo')], ['#141414', '#FFFFFF', 'hero-art-dark.jpg', 'microsoft-logo-white.png', 'hero-art-cropped.jpg'])
+    assert.equal(brand.slideColors().bg, '#0B0B0D')
+    assert.deepEqual(brand.G.title.stops[0], ['#FFFFFF', 0.35])
+    assert.throws(() => brand.applyTheme('neon'), /unknown theme 'neon' \(brand themes: sunset, dark\)/)
+  } finally {
+    brand.applyTheme('sunset')
+  }
+  assert.deepEqual({ css: brand.cssVars(), slide: brand.slideColors(), hero: brand.brandArt('hero') }, before)
+})
+
 test('the CI lesson closes the case slide, the story deck and the email in both tiers', () => {
   for (const view of [internal, external]) {
     assert.equal(slideData(view).lesson.text, view.lesson)

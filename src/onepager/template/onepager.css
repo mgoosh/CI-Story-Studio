@@ -23,7 +23,7 @@ ul, ol { list-style: none; }
 /* ---------- front ---------- */
 .hero { left: 0; top: 0; width: 8.5in; height: 3in; object-fit: cover; object-position: 50% 50%; }
 .logo { left: .5in; top: .5in; width: 1.157in; height: .248in; }
-.label { left: .5in; top: 1.327in; width: 4.6in; font: 600 12pt/1.2 var(--font-text); color: #000; }
+.label { left: .5in; top: 1.327in; width: 4.6in; font: 600 12pt/1.2 var(--font-text); color: var(--hero-text); }
 .title { left: .5in; top: 1.977in; width: 6.72in; font: 600 var(--title, 28pt)/1.2 var(--font-display); letter-spacing: -.5pt; color: var(--plum); }
 .summary { left: .507in; top: 3.248in; width: 2.19in; font: 600 var(--summary, 18pt)/1.2 var(--font-display); color: var(--burgundy); }
 .metrics { left: .549in; top: 5.806in; width: 2.06in; }
@@ -56,11 +56,11 @@ ul, ol { list-style: none; }
 .card-title { width: 3.65in; font: 600 var(--card-title, 20pt)/1.08 var(--font-display); color: var(--slate); text-wrap: balance; }
 .card-body { margin-top: var(--card-top, .21in); }
 .card-body h3 { font: 600 var(--card-h, 16pt)/1.2 var(--font-display); color: #404040; text-wrap: balance; }
-.card-body h3.acc-h { font-family: var(--font-text); color: #902C93; }
+.card-body h3.acc-h { font-family: var(--font-text); color: var(--check-accent); }
 .card-body ul + h3 { margin-top: var(--card-hgap, .2in); }
 .card-body li { padding-left: .19in; margin-top: var(--card-gap, 6pt); font: 400 var(--card-b, 12pt)/var(--card-lh, 1.56) var(--font-text); color: #0D0D0D; }
 .card-body .bul { width: .19in; margin-left: -.19in; }
-.card-body .checks .bul { font-family: 'Segoe UI Symbol', var(--font-text); color: #902C93; }
+.card-body .checks .bul { font-family: 'Segoe UI Symbol', var(--font-text); color: var(--check-accent); }
 .unlocks { left: 4.764in; top: .941in; width: 3.57in; }
 .unlocks-h { margin-left: .592in; width: 2.977in; font: 600 var(--ul-h, 20pt)/1.08 var(--font-display); color: var(--plum); text-wrap: balance; }
 .unlock { position: relative; margin-top: var(--ul-gap, .3in); padding-left: .592in; }

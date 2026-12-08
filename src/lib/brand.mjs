@@ -10,6 +10,32 @@ export const G = tokens.gradients
 export const F = tokens.fonts
 export const LABELS = tokens.labels
 
+// Themes (tokens.json `themes`, default `theme`). applyTheme replaces the color and gradient tokens in place, so every
+// renderer that reads C, G, brandArt() or slideColors() follows; a build picks another theme with --theme.
+const BASE = { colors: { ...C }, gradients: structuredClone(G) }
+const ART = { hero: 'hero-art-cropped.jpg', heroVideo: 'hero-art-cropped.jpg', heroEmail: 'hero-art-email.jpg', logo: 'microsoft-logo.png', logoOnHero: 'microsoft-logo.png' }
+let active = null
+export const themeNames = () => Object.keys(tokens.themes ?? {})
+export function applyTheme(name = tokens.theme ?? 'sunset') {
+  const t = tokens.themes?.[name]
+  if (!t) throw new Error(`unknown theme '${name}' (brand themes: ${themeNames().join(', ')})`)
+  for (const k of Object.keys(C)) delete C[k]
+  Object.assign(C, BASE.colors, t.colors ?? {})
+  for (const k of Object.keys(G)) delete G[k]
+  Object.assign(G, structuredClone(BASE.gradients), structuredClone(t.gradients ?? {}))
+  active = name
+  return name
+}
+export const activeTheme = () => active
+/** File name (in brand/assets) of a brand picture for the active theme: hero, heroVideo, heroEmail, logo, logoOnHero. */
+export const brandArt = (key) => tokens.themes?.[active]?.art?.[key] ?? ART[key]
+/** Case-slide colors by role for the active theme (a dark theme can turn the slide black without touching pages). */
+export function slideColors() {
+  const base = { bg: C.white, text: C.ink, title: C.burgundy, accent: C.plum, figure: C.burgundy, problem: C.slate, card: C.tint, panel: C.grey10, rule: C.grey30, muted: C.grey60, bar: C.coral, tag: C.burgundy, headingBacking: C.white, badge: null, logo: ART.logo }
+  return { ...base, ...(tokens.themes?.[active]?.slide ?? {}) }
+}
+applyTheme()
+
 /** "#73262F" -> "73262F" (pptxgenjs and PowerPoint want bare hex). */
 export const hex = (c) => String(c).replace(/^#/, '').toUpperCase()
 

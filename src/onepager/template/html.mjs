@@ -1,14 +1,11 @@
 // One-pager HTML: two 8.5x11 portrait pages in the CI format. Layout and print rules live in onepager.css and
 // autofit.js shrinks type per region until it fits. Elements marked data-x are exported to PowerPoint by
 // ../html2pptx.mjs, so every visible string sits inside a data-x="text" element.
-import { G, asset, cssVars } from '../../lib/brand.mjs'
+import { G, asset, brandArt, cssVars } from '../../lib/brand.mjs'
 import { iconSvg } from '../icons.mjs'
 
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 const quoted = (s) => (/^["\u201C]/.test(s) ? esc(s) : `\u201C${esc(s)}\u201D`)
-
-export const HERO = 'hero-art-cropped.jpg'
-export const LOGO = 'microsoft-logo.png'
 
 const img = (cls, name, url, path, alt = '') =>
   `<img class="${cls}" data-x="image" data-name="${esc(name)}" data-path="${esc(path)}" src="${esc(url)}" alt="${esc(alt)}">`
@@ -29,8 +26,8 @@ function front(m, photoUrl) {
       '</div>'
     : ''
   return `<section class="page front" data-name="front">
-${img('hero', 'Hero art', `/assets/${HERO}`, asset(HERO))}
-${img('logo', 'Microsoft logo', `/assets/${LOGO}`, asset(LOGO), 'Microsoft')}
+${img('hero', 'Hero art', `/assets/${brandArt('hero')}`, asset(brandArt('hero')))}
+${img('logo', 'Microsoft logo', `/assets/${brandArt('logoOnHero')}`, asset(brandArt('logoOnHero')), 'Microsoft')}
 ${marker}
 <div class="label" data-x="text" data-name="Label">${esc(m.label)}</div>
 <h1 class="title" data-x="text" data-name="Title" data-grad="title" data-stops="${esc(JSON.stringify(G.title.stops))}" data-field="meta.title">${esc(m.title)}</h1>

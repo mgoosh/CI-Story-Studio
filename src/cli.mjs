@@ -7,7 +7,7 @@ import { pathToFileURL } from 'node:url'
 import YAML from 'yaml'
 import { blockingErrors, formatLint, lintStory } from './lib/lint.mjs'
 import { formatInputs, loadStory, TIERS, viewFor } from './lib/spec.mjs'
-import { tokens } from './lib/brand.mjs'
+import { activeTheme, applyTheme, tokens } from './lib/brand.mjs'
 import { deliverableName, PPT_BUILDER, ROOT, STORIES, storyDirOf, workDir } from './lib/paths.mjs'
 import { formatVet, vetBuild } from './vetting/vet.mjs'
 
@@ -24,10 +24,11 @@ const HELP = `CI Story Studio
   node src/cli.mjs interview <story.yaml>               15-minute interview guide for the gaps Gate A found
   node src/cli.mjs camera-script <story.yaml> [--out <file.md>]   60-90 second presenter script for a human-led video (interview/camera-script.md)
   node src/cli.mjs view <story.yaml> --tier external [--variant <name>]   Print the resolved view a renderer receives
-  node src/cli.mjs build <story.yaml> [--formats onepager,slide,video | all | deck,email] [--tier internal|external|both] [--version v2] [--variant <name>] [--audience ebc|frontier|cvp] [--changed] [--force] [--out <dir>]
+  node src/cli.mjs build <story.yaml> [--formats onepager,slide,video | all | deck,email] [--tier internal|external|both] [--version v2] [--variant <name>] [--audience ebc|frontier|cvp] [--theme sunset|dark] [--changed] [--force] [--out <dir>]
                                                         Build deliverables (versioned, never overwritten) and run Gate B/C.
                                                         Without --formats: the standard package (one-pager, case slide and video); email and story deck on demand
                                                         --variant builds an audience variant of the approved story (story.yaml variants)
+                                                        --theme builds with another brand theme (brand/tokens.json themes; default: tokens.theme)
                                                         --changed rebuilds only formats whose story.yaml inputs changed since their last build
   node src/cli.mjs vet <story.yaml> [--version v1] [--tier both]   Re-run Gate B/C on a delivered version against the current story.yaml
   node src/cli.mjs packet <story.yaml> [--version v1]   External sign-off packet (HTML + PDF) in <story>/approvals
@@ -114,6 +115,8 @@ const commands = {
     if (!buildTiers.length) return 1
     const variant = a.variant ? String(a.variant) : null
     if (variant && !loaded.spec.variants?.[variant]) { console.error(`unknown variant '${variant}' (story variants: ${Object.keys(loaded.spec.variants ?? {}).join(', ') || 'none'})`); return 2 }
+    // A brand theme for this build (brand/tokens.json themes); the default theme otherwise.
+    if (a.theme) { try { console.log(`brand theme: ${applyTheme(String(a.theme))}`) } catch (e) { console.error(e.message); return 2 } }
     const views = variant ? Object.fromEntries(buildTiers.map((t) => [t, viewFor(loaded, t, { variant })])) : gate.views
     const audience = a.audience ?? views[buildTiers[0]].audience ?? undefined
     const formats = a.formats === 'all' ? ALL : a.formats ? String(a.formats).split(',').map((s) => s.trim()).filter(Boolean) : STANDARD
@@ -134,7 +137,7 @@ const commands = {
       const clash = previous ? tierFormats.filter((f) => previous.formats?.[f]) : []
       if (clash.length && !a.force) { console.error(`${outDir} already has ${clash.join(', ')}; pass --version vN for a new version or --force to rebuild`); return 1 }
       // Formats can be added to a version one at a time (the video takes longest); the manifest keeps them all.
-      const manifest = { story: loaded.file, slug: view.slug, tier, version, variant, builtAt: new Date().toISOString(), marker: view.marker, baseline: view.baseline, outDir, formats: { ...(previous?.formats ?? {}) } }
+      const manifest = { story: loaded.file, slug: view.slug, tier, version, variant, theme: activeTheme(), builtAt: new Date().toISOString(), marker: view.marker, baseline: view.baseline, outDir, formats: { ...(previous?.formats ?? {}) } }
       for (const f of tierFormats) {
         const mod = await import(FORMATS[f].module)
         const name = deliverableName(view.title, FORMATS[f].kind, tier, version, variant)

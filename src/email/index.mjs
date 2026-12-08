@@ -2,7 +2,7 @@
 // Variants follow the tier: a CVP FYI for internal use, a post-EBC follow-up for external use.
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { asset, C, copyright, F, LABELS } from '../lib/brand.mjs'
+import { asset, brandArt, C, copyright, F, LABELS } from '../lib/brand.mjs'
 import { sentences } from '../lib/fit.mjs'
 import { withBrowser } from '../lib/browser.mjs'
 import { pathToFileURL } from 'node:url'
@@ -140,8 +140,8 @@ export function buildEml({ subject, to = [], html, text, images, attachments = [
 export async function build({ view, outDir, workDir, name, log = console.log, options = {} }) {
   const wanted = (view.formats.email.variants ?? Object.keys(VARIANTS)).filter((v) => VARIANTS[v]?.tier === view.tier)
   const variants = wanted.length ? wanted : Object.keys(VARIANTS).filter((v) => VARIANTS[v].tier === view.tier)
-  const heroBytes = readFileSync(asset('hero-art-email.jpg'))
-  const logoBytes = readFileSync(asset('microsoft-logo.png'))
+  const heroBytes = readFileSync(asset(brandArt('heroEmail')))
+  const logoBytes = readFileSync(asset(brandArt('logo')))
   // Attach the one-pager PDF from this build when it exists and no link was given.
   const pdf = readdirSync(outDir).find((f) => / - One-pager \(/.test(f) && f.endsWith('.pdf'))
   const fmt = view.formats.email

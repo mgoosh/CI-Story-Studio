@@ -8,7 +8,7 @@ import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { availableParallelism } from 'node:os'
 import { basename, extname, join } from 'node:path'
 import { openPage, serve, withBrowser } from '../lib/browser.mjs'
-import { asset, cssVars, tokens } from '../lib/brand.mjs'
+import { asset, brandArt, cssVars, tokens } from '../lib/brand.mjs'
 import { FFMPEG, ff } from './audio.mjs'
 import { SCREEN_WORDS } from './beats.mjs'
 import { stageFonts } from './fonts.mjs'
@@ -23,8 +23,8 @@ export async function startStage(timeline, workDir) {
   const mounts = {
     '/timeline.json': join(workDir, 'stage.json'),
     '/brand.css': join(workDir, 'brand.css'),
-    '/assets/hero.jpg': asset('hero-art-cropped.jpg'),
-    '/assets/logo.png': asset('microsoft-logo.png'),
+    '/assets/hero.jpg': asset(brandArt('heroVideo')),
+    '/assets/logo.png': asset(brandArt('logo')),
     ...fonts.mounts,
   }
   const data = structuredClone(timeline)

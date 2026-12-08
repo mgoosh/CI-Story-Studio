@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process'
 import { copyFileSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { asset, C as BC, LABELS, hex } from '../lib/brand.mjs'
+import { asset, C as BC, LABELS, hex, slideColors } from '../lib/brand.mjs'
 import { capFirst, estimateWidth, fitPt, overlap, sentences, textHeight } from '../lib/fit.mjs'
 import { PPT_BUILDER, ROOT } from '../lib/paths.mjs'
 import { strings } from '../lib/spec.mjs'
@@ -339,12 +339,14 @@ export function addNotes(pptx, notes, workDir, label) {
   return execFileSync('python', [join(HERE, 'add_notes.py'), pptx, file], { encoding: 'utf8' }).trim()
 }
 
-/** Brand colors and assets the PPTX Builder build script draws with. */
+/** Brand colors and assets the PPTX Builder build script draws with, for the active theme (slide: case-slide roles). */
 export function brandFor() {
+  const S = slideColors()
   return {
     navy: hex(BC.navy), sky: hex(BC.sky), quote: hex(BC.quote), quoteBar: hex(BC.quoteBar), plum: hex(BC.plum), coral: hex(BC.coral),
     burgundy: hex(BC.burgundy), magenta: hex(BC.magenta), slate: hex(BC.slate), ink: hex(BC.ink), muted: hex(BC.muted), grey30: hex(BC.grey30), grey60: hex(BC.grey60),
-    cardTint: 'FDF0F0', ruleMid: 'C16BFF', logo: asset('microsoft-logo.png'),
+    cardTint: hex(BC.tint), ruleMid: 'C16BFF', logo: asset('microsoft-logo.png'),
+    slide: { ...Object.fromEntries(Object.entries(S).filter(([k]) => k !== 'logo').map(([k, v]) => [k, Array.isArray(v) ? v.map(hex) : v == null ? null : hex(v)])), logo: asset(S.logo) },
   }
 }
 
