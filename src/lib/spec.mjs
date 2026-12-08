@@ -128,6 +128,7 @@ export function validateSpec(spec) {
   need(MD, spec.formats?.one_pager?.quote_photo, 'formats.one_pager.quote_photo', 'media')
   need(Q, spec.formats?.one_pager?.back_quote, 'formats.one_pager.back_quote', 'quote')
   need(MD, spec.formats?.deck?.challenge_visual, 'formats.deck.challenge_visual', 'media')
+  if (typeof spec.formats?.slide?.artifact === 'string') need(MD, spec.formats.slide.artifact, 'formats.slide.artifact', 'media')
   ;(spec.formats?.video?.clips ?? []).forEach((id, i) => need(MD, id, `formats.video.clips[${i}]`, 'media'))
   ;(spec.formats?.video?.artifacts ?? []).forEach((x, i) => {
     need(MD, x.media, `formats.video.artifacts[${i}].media`, 'media')
@@ -363,9 +364,10 @@ export function viewFor(loaded, tier, { variant = null } = {}) {
       // unset unless the story sets it, so the pace profile's narration speed applies (video/script.mjs PACES).
       video: { cut: 'exec-2min', voice: 'af_heart', pronunciations: {}, clips: [], ...(fmt.video ?? {}), script: (fmt.video?.script ?? []).map((sc, i) => ({ ...sc, lines: TA(sc.lines, `formats.video.script[${i}]`) })), hook: T1(V?.hook ?? fmt.video?.hook, V?.hook ? `${vw}.hook` : 'formats.video.hook'), presenter,
         artifacts: (fmt.video?.artifacts ?? []).filter((x) => MD[x.media]).map((x) => ({ media: MD[x.media], scene: x.scene })) },
-      // The single-slide case study did not land with audiences (team review, December 2026), so it is internal-only
-      // unless the story opts in with case_slide: true.
-      deck: { story_deck: true, ...(fmt.deck ?? {}), case_slide: (fmt.deck?.case_slide ?? 'internal') === 'internal' ? !ext : Boolean(fmt.deck.case_slide) },
+      // The one-slide case study is its own format (slide), built for both tiers (sprint review, December 2026); the
+      // deck format is the story deck.
+      deck: { ...(fmt.deck ?? {}) },
+      slide: { ...(fmt.slide ?? {}) },
       onePager: { ...(fmt.one_pager ?? {}), accentHeading: T(fmt.one_pager?.accent_heading ?? '', 'formats.one_pager.accent_heading') || null },
       email: { variants: ['cvp-fyi', 'ebc-followup'], ...(fmt.email ?? {}) },
     },

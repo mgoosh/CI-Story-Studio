@@ -1,13 +1,31 @@
 // Media files as images a renderer can place: a slide media item is exported from its deck through PowerPoint once
 // and cached by the deck's size, timestamp and slide number; image kinds are used as they are.
 import { spawnSync } from 'node:child_process'
-import { copyFileSync, existsSync, mkdirSync, statSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync } from 'node:fs'
 import { basename, extname, join } from 'node:path'
 import { createHash } from 'node:crypto'
 import { ROOT, WORK } from './paths.mjs'
 
 export const IMAGE_KINDS = ['image', 'screenshot', 'photo', 'logo']
 const RENDER = join(ROOT, 'src', 'qa', 'render-pptx.ps1')
+
+/** Pixel size of a PNG or JPEG file ({ w, h }), or null for other files. */
+export function imageSize(file) {
+  const b = readFileSync(file)
+  if (b.length > 24 && b.readUInt32BE(0) === 0x89504e47) return { w: b.readUInt32BE(16), h: b.readUInt32BE(20) }
+  if (b[0] === 0xff && b[1] === 0xd8) {
+    let i = 2
+    while (i + 9 < b.length) {
+      if (b[i] !== 0xff) { i++; continue }
+      const marker = b[i + 1]
+      const len = b.readUInt16BE(i + 2)
+      // Start-of-frame markers (baseline, progressive and the rest) carry the height, then the width.
+      if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) return { w: b.readUInt16BE(i + 7), h: b.readUInt16BE(i + 5) }
+      i += 2 + len
+    }
+  }
+  return null
+}
 
 /**
  * Path of a PNG or image file for a view media item ({ kind, path, slide }), or null when it has no picture (clips,

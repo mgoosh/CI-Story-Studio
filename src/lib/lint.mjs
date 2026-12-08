@@ -187,6 +187,7 @@ export function lintStory(loaded) {
     if (v.lesson && v.lesson.length > 160) errors.push({ path: 'story.lesson', message: `${tier} lesson is ${v.lesson.length} characters once rendered (max 160): "${v.lesson}"` })
   }
   if (!spec.story.lesson) warnings.push({ path: 'story.lesson', message: 'no CI lesson: the case slide, story deck, one-pager, video and email close on one transferable sentence' })
+  for (const k of ['case_slide', 'story_deck']) if (spec.formats?.deck?.[k] != null) info.push({ path: `formats.deck.${k}`, message: 'no longer used: the case slide is its own format (slide, in the standard package) and the deck format is the story deck' })
 
   // One idea per screen: the video shows these texts (or their `screen:` short forms) on their own.
   const s = spec.story

@@ -4,7 +4,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { caseSlideData, storyDeckData } from '../src/deck/index.mjs'
+import { slideArtifacts, slideData, slideTexts, storyDeckData } from '../src/deck/index.mjs'
 import { emailContent, emailTexts } from '../src/email/index.mjs'
 import { sentences } from '../src/lib/fit.mjs'
 import { loadStory, viewFor } from '../src/lib/spec.mjs'
@@ -64,11 +64,38 @@ test('files in an output folder that the build did not make are vetted like rend
 })
 
 test('case slide and story deck carry tier-correct figures and the draft marker', () => {
-  const ext = JSON.stringify({ c: caseSlideData(external), d: storyDeckData(external, 'ebc') })
+  const ext = JSON.stringify({ c: slideData(external), d: storyDeckData(external, 'ebc') })
   assert.ok(ext.includes('>65%') && !ext.includes('68%') && !ext.includes('Adele Vance') && !ext.includes('$1.2M'))
-  assert.ok(ext.includes(external.marker))
-  const int = JSON.stringify(caseSlideData(internal))
+  assert.ok(slideTexts(slideData(external)).some((t) => t.text === external.marker))
+  const int = JSON.stringify(slideData(internal))
   assert.ok(int.includes('68%') && !int.includes(external.marker))
+})
+
+test('the case slide reads left to right in three parts: few words, two numbers, the method path and one real artifact', () => {
+  const cands = slideArtifacts(internal).map((a) => ({ ...a, png: `${a.media.id}.png`, size: { w: 1600, h: 900 } }))
+  assert.deepEqual(cands.map((a) => [a.media.id, a.column]), [['flow-chart', 'challenge']])
+  const d = slideData(internal, { artifacts: cands })
+  assert.deepEqual(d.columns.headings, ['The challenge', 'What we did', 'The impact'])
+  assert.deepEqual(d.hero.items.map((m) => m.value), ['68%', '3'])
+  assert.equal(d.methods.rows.length, 4)
+  // The stat is a figure the context sentence does not already say.
+  assert.ok(d.context.text.includes('25 days') && d.stat.value !== '25 days', d.stat?.value)
+  // The artifact keeps its shape, sits under the challenge and ends above the lesson band.
+  assert.equal(d.artifact.x, d.columns.x[0])
+  assert.ok(Math.abs(d.artifact.w / d.artifact.h - 16 / 9) < 0.01 && d.artifact.w <= d.columns.w && d.artifact.footY + 0.26 <= 6.02)
+  const words = slideTexts(d).filter((t) => !/marker|eyebrow/.test(t.where)).reduce((n, t) => n + t.text.split(/\s+/).length, 0)
+  assert.ok(words <= 150, `${words} words on the slide`)
+  // An approach artifact goes under the first three methods; with no room anywhere the slide shows none.
+  const approach = slideData(internal, { artifacts: [{ ...cands[0], column: 'approach' }] })
+  assert.deepEqual([approach.artifact.x, approach.methods.rows.length], [approach.columns.x[1], 3])
+  const crowded = { ...internal, headline: 'Partner onboarding went from weeks of waiting in queues to one owner and one intake for every partner' }
+  assert.equal(slideData(crowded, { artifacts: [cands[0]] }).artifact, null)
+  // External: the internal-only artifact stays out, so challenge points the context does not say fill that column.
+  assert.deepEqual(slideArtifacts(external), [])
+  const ext = slideData(external)
+  assert.deepEqual([ext.artifact, ext.stat], [null, null])
+  assert.deepEqual(ext.points.items, ['Onboarding took several weeks end to end, mostly spent waiting in queues', 'Growth plans assumed many more partners next year'])
+  assert.deepEqual(slideArtifacts({ ...internal, formats: { ...internal.formats, slide: { artifact: false } } }), [])
 })
 
 test('email variants follow the tier and report every visible string', () => {
@@ -80,13 +107,12 @@ test('email variants follow the tier and report every visible string', () => {
 
 test('the CI lesson closes the case slide, the story deck and the email in both tiers', () => {
   for (const view of [internal, external]) {
-    const caseLesson = caseSlideData(view).overrides.find((o) => o.id === 'ci-lesson')
-    assert.equal(caseLesson.text, `The CI lesson: ${view.lesson}`)
+    assert.equal(slideData(view).lesson.text, view.lesson)
     assert.equal(storyDeckData(view, 'ebc').slides.at(-1).lesson.text, view.lesson)
     assert.ok(emailTexts(emailContent(view, 'cvp-fyi')).some((t) => t.text === `The CI lesson ${view.lesson}`))
   }
   const none = { ...internal, lesson: null }
-  assert.equal(caseSlideData(none).overrides.find((o) => o.id === 'ci-lesson'), undefined)
+  assert.equal(slideData(none).lesson, null)
   assert.equal(storyDeckData(none, 'ebc').slides.at(-1).lesson, null)
 })
 

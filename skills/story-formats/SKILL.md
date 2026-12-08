@@ -10,13 +10,13 @@ internal and external outputs come from the same text. Build through the main CL
 vets every visible string:
 
 ```
-node src/cli.mjs build <story.yaml> [--formats onepager,video | all | deck,onepager,email,video] --tier both [--version vN] [--force] [--audience ebc|frontier|cvp] [--out <dir>]
+node src/cli.mjs build <story.yaml> [--formats onepager,slide,video | all | deck,email] --tier both [--version vN] [--force] [--variant <name>] [--audience ebc|frontier|cvp] [--out <dir>]
 ```
 
-- The standard package is the short video plus the two-page one-pager (team review, December 2026), and a build
-  without `--formats` makes exactly that. Email and the deck are built on demand (`--formats email`, or `all`). The
-  single-slide case study did not land with audiences, so `formats.deck.case_slide` defaults to `internal` (internal
-  tier only); set it to `true` to build it externally as well.
+- The standard package is the two-page one-pager, the one-slide case study and the short video (sprint review,
+  December 2026: the video and the one-pager are the standard, and the single slide stays because it is asked for
+  often for EBC and Frontier Co. decks), and a build without `--formats` makes exactly that. The email and the story
+  deck are built on demand (`--formats email`, `deck`, or `all`).
 - Formats build tier by tier, in the order given. Put `onepager` before `email`: the email attaches the one-pager PDF
   it finds in the same version folder.
 - A version can take formats one at a time (`--formats video --version v1`). `--force` rebuilds a format that is
@@ -25,13 +25,14 @@ node src/cli.mjs build <story.yaml> [--formats onepager,video | all | deck,onepa
 - `--changed` (for amends) rebuilds only the formats whose `story.yaml` inputs changed since their last build: the
   story sections every format reads, the format's own `formats.<key>` block, and `approvals` for external builds.
   Each build records that fingerprint in `manifest.json`; builds without one count as changed.
-- `--audience` picks the angle wherever a format has an audience slot (default: EBC external, CVP internal).
+- `--audience` picks the angle wherever a format has an audience slot (default: the variant's audience, else EBC
+  external, CVP internal). `--variant <name>` builds an audience variant of the approved story (story-intake skill).
 - Each tier folder gets `manifest.json` (files, notes and every visible text) and `vetting-report.txt`. Any other file
   in a version folder (a hand-made copy, an export) is vetted as "not built here"; see the story-vetting skill.
 - Scratch for the main CLI goes to `work\<slug>\<tier>\<format>\`.
 
-Typical times on this machine: deck about a minute per tier, one-pager under a minute per tier, email seconds, video
-5 to 7 minutes per tier. Tell the user before a video build.
+Typical times on this machine: case slide and deck about a minute per tier, one-pager under a minute per tier, email
+seconds, video 5 to 7 minutes per tier. Tell the user before a video build.
 
 ## Renderer contract (adding a format)
 
@@ -41,22 +42,37 @@ Typical times on this machine: deck about a minute per tier, one-pager under a m
 only check what is listed. Never put a number in renderer boilerplate; it fails number tracing. Register the format in
 `FORMATS` in `src\cli.mjs`.
 
-## Deck (`src\deck`)
+## Case slide (`src\deck\slide.mjs`)
 
-- Makes `<Title> - Case slide (<tier>) vN.pptx`, the one-slide EBC case slide from PPTX Builder template
-  `ebc-case-slide`, and `<Title> - Story deck (<tier>) vN.pptx`: 8 slides (cover, challenge, before, how CI
-  transformed, key unlocks, results, power of CI, close) with talk-track speaker notes.
-- The CI lesson (`story.lesson`) runs under the case slide title (a build override, `ci-lesson`, so the shared
-  template stays unchanged) and as a band on the close slide; the closing quote and discussion prompt shrink to make
-  room. Both slides' speaker notes carry it.
-- Builds through PPTX Builder (`C:\tools\pptx-builder-agent`) in `projects\cz-<slug>-<tier>-<version>`. PPTX Builder
-  drops notes on merge, so `add_notes.py` adds them afterward.
-- Options: `formats.deck.case_slide` and `story_deck` (both default true); `challenge_visual` (media id for the case
-  slide's challenge panel, otherwise the panel shows challenge stats).
-- QA: `powershell -File src\qa\render-pptx.ps1 -Files "<pptx>" -OutDir work\<slug>\qa` and look at every PNG. Check
-  that text stays inside its box (PowerPoint never shrinks text written by scripts), hero numbers stay on one line and
+- Makes `<Title> - Case slide (<tier>) vN.pptx`: one 16:9 slide that drops into an EBC, Frontier Co. or CVP deck,
+  with speaker notes. It reads left to right in three numbered parts (sprint review, December 2026: not the
+  text-heavy kind):
+  1. **The challenge**: the first sentence of the challenge, the challenge figure the sentence does not already say,
+     then a real artifact, or up to two challenge points when there is none.
+  2. **What we did**: the CI methods as a path of icon badges, each with its own short line (up to four).
+  3. **The impact**: the first two hero metrics, big, then the first change point ("What changed").
+  The CI lesson runs as a band across the bottom; the tier marker and the Microsoft logo sit under it.
+- Artifact: `formats.slide.artifact` (a media id, with `artifact_column: challenge|approach`) or, by default, the
+  deck's challenge visual and then the video's artifacts in scene order: the first one with room to be seen (about
+  1.15 inches tall) is shown, labeled "From the work", under the challenge or under the first three methods. Only
+  media the tier may show is a candidate, so internal-only slides never reach the external slide. `artifact: false`
+  shows none.
+- Built through PPTX Builder (`C:\tools\pptx-builder-agent`) as a custom slide drawn by `story-deck.ts`, in
+  `projects\cz-<slug>-<tier>-<version>-slide`; every box is sized in `slideData` (PowerPoint never shrinks text
+  written by scripts).
+- QA: `powershell -File src\qa\render-pptx.ps1 -Files "<pptx>" -OutDir work\<slug>\qa` and look at the PNG: text
+  inside its box, hero numbers on one line, the artifact readable enough to recognize.
+
+## Story deck (`src\deck`)
+
+- Makes `<Title> - Story deck (<tier>) vN.pptx`: 8 slides (cover, challenge, before, how CI transformed, key unlocks,
+  results, power of CI, close) with talk-track speaker notes. On demand: `--formats deck`.
+- The CI lesson runs as a band on the close slide; the closing quote and discussion prompt shrink to make room.
+- Builds through PPTX Builder in `projects\cz-<slug>-<tier>-<version>`. PPTX Builder drops notes on merge, so
+  `add_notes.py` adds them afterward. `formats.deck.case_slide` and `story_deck` are no longer used (a lint note says
+  so).
+- QA: render as above and look at every PNG. Check that text stays inside its box, hero numbers stay on one line and
   icons differ.
-- Limits: the case slide takes 4 CI methods and 2 metrics; icons are pre-colored SVG copies.
 
 ## One-pager (`src\onepager`)
 

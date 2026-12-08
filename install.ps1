@@ -17,7 +17,6 @@ Check 'Google Chrome' { Test-Path 'C:\Program Files\Google\Chrome\Application\ch
 Check 'Python with python-pptx and python-docx' { python -c "import pptx, docx, PIL, lxml" 2>$null; $LASTEXITCODE -eq 0 } 'python -m pip install python-pptx python-docx pillow lxml'
 Check 'PowerPoint (COM)' { Test-Path 'Registry::HKEY_CLASSES_ROOT\PowerPoint.Application' } 'needed for deck QA renders and encrypted sources'
 Check 'PPTX Builder at C:\tools\pptx-builder-agent' { Test-Path 'C:\tools\pptx-builder-agent\src\cli.ts' } 'clone https://github.com/mgoosh/PPT-Builder there and run npm ci'
-Check 'PPTX Builder template ebc-case-slide' { Test-Path 'C:\tools\pptx-builder-agent\templates\ebc-case-slide\template.pptx' } 'git pull in C:\tools\pptx-builder-agent, or run node src/deck/setup-template.mjs'
 Check 'Process Map Builder privacy-lint (optional)' { Test-Path 'C:\tools\process-map-agent\cli.py' } 'external decks skip privacy-lint without it'
 
 Write-Output "`nDependencies"

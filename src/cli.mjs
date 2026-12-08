@@ -24,9 +24,9 @@ const HELP = `CI Story Studio
   node src/cli.mjs interview <story.yaml>               15-minute interview guide for the gaps Gate A found
   node src/cli.mjs camera-script <story.yaml> [--out <file.md>]   60-90 second presenter script for a human-led video (interview/camera-script.md)
   node src/cli.mjs view <story.yaml> --tier external [--variant <name>]   Print the resolved view a renderer receives
-  node src/cli.mjs build <story.yaml> [--formats onepager,video | all | deck,onepager,email,video] [--tier internal|external|both] [--version v2] [--variant <name>] [--audience ebc|frontier|cvp] [--changed] [--force] [--out <dir>]
+  node src/cli.mjs build <story.yaml> [--formats onepager,slide,video | all | deck,email] [--tier internal|external|both] [--version v2] [--variant <name>] [--audience ebc|frontier|cvp] [--changed] [--force] [--out <dir>]
                                                         Build deliverables (versioned, never overwritten) and run Gate B/C.
-                                                        Without --formats: the standard package (one-pager and video); email and deck on demand
+                                                        Without --formats: the standard package (one-pager, case slide and video); email and story deck on demand
                                                         --variant builds an audience variant of the approved story (story.yaml variants)
                                                         --changed rebuilds only formats whose story.yaml inputs changed since their last build
   node src/cli.mjs vet <story.yaml> [--version v1] [--tier both]   Re-run Gate B/C on a delivered version against the current story.yaml
@@ -48,15 +48,17 @@ export function args(argv) {
 }
 
 const FORMATS = {
+  slide: { module: './deck/slide.mjs', kind: 'Case slide' },
   deck: { module: './deck/index.mjs', kind: 'Deck' },
   onepager: { module: './onepager/index.mjs', kind: 'One-pager' },
   email: { module: './email/index.mjs', kind: 'Email' },
   video: { module: './video/index.mjs', kind: 'Video' },
 }
-// The standard package (team review, December 2026): a short video and the two-page one-pager. Email and the deck are
-// built on demand with --formats; "all" builds every format (one-pager before email, which attaches it).
-const STANDARD = ['onepager', 'video']
-const ALL = ['deck', 'onepager', 'email', 'video']
+// The standard package (sprint review, December 2026): the two-page one-pager, the one-slide case study (asked for
+// often, for EBC and Frontier Co. decks) and the short video. The email and the story deck are built on demand with
+// --formats; "all" builds every format (one-pager before email, which attaches it).
+const STANDARD = ['onepager', 'slide', 'video']
+const ALL = ['onepager', 'slide', 'deck', 'email', 'video']
 
 /** Output root for a tier: the story library, or --out when given. */
 const tierBase = (a, storyFile, tier) => (a.out ? resolve(a.out, tier) : join(storyDirOf(storyFile), 'outputs', tier))

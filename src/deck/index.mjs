@@ -1,17 +1,15 @@
-// Deck format: the EBC case slide (PPTX Builder template `ebc-case-slide`) and a short CI-format story deck with
-// speaker notes, both built through PPTX Builder from the tier view.
+// Deck formats, built through PPTX Builder from the tier view: the one-slide case study (the slide format, slideData)
+// and the 5-8 slide CI-format story deck with speaker notes (the deck format, storyDeckData).
 import { execFileSync } from 'node:child_process'
-import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import YAML from 'yaml'
 import { asset, C as BC, LABELS, hex } from '../lib/brand.mjs'
 import { capFirst, estimateWidth, fitPt, overlap, sentences, textHeight } from '../lib/fit.mjs'
 import { PPT_BUILDER, ROOT } from '../lib/paths.mjs'
 import { strings } from '../lib/spec.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
-export const TEMPLATE = 'ebc-case-slide'
 export const METHOD_ICONS = { gemba: 'footprints', vsm: 'workflow', bowler: 'target', kaizen: 'users', 'problem-solving': 'search', 'impact-effort': 'grid-2x2', experiment: 'flask-conical', sustainment: 'repeat', 'ai-prototyping': 'bot' }
 export const UNLOCK_ICONS = { ai: 'bot', automation: 'sparkles', policy: 'shield-check', process: 'workflow', decision: 'scale', tooling: 'wrench' }
 const ICON_ALTERNATES = { 'shield-check': ['key-round', 'share-2', 'badge-check'], bot: ['sparkles', 'scan-search'], workflow: ['route', 'git-branch'], sparkles: ['rocket', 'gauge'], scale: ['target', 'list-checks'], wrench: ['gauge', 'rocket'] }
@@ -35,93 +33,134 @@ const quoteMark = (t) => `\u201C${t}\u201D`
 // Keys in the deck data that hold text shown on a slide (everything else is layout, style or ids).
 const VISIBLE = /(^|\.)variables\.[^.]+$|\.(text|title|context|body|label|value|attribution|lead|angle|ask|heading|next|nextHeading|trend|footer|accomplishedHeading|discuss)$|\.(points|contacts|accomplished)\[\d+\]$/
 
-function templateFields() {
-  const file = join(PPT_BUILDER, 'templates', TEMPLATE, 'fields.yml')
-  if (!existsSync(file)) throw new Error(`PPTX Builder template '${TEMPLATE}' is missing: run node src/deck/setup-template.mjs`)
-  return Object.fromEntries(YAML.parse(readFileSync(file, 'utf8')).fields.map((f) => [f.id, f]))
+/**
+ * The one-slide case study (sprint review, December 2026: keep a slide that drops into EBC and Frontier Co. decks, but
+ * not the text-heavy kind). It reads left to right in three parts, the challenge, what we did and the impact, with
+ * big numbers, the CI method path instead of paragraphs, one real artifact when one fits, and the CI lesson as a band.
+ * Every box is sized up front (PowerPoint never shrinks text written by scripts). `artifacts` are the candidates from
+ * slideArtifacts with their exported picture ({ media, column, png, size }); the first that has room is shown.
+ */
+export function slideData(view, { artifacts = [] } = {}) {
+  const L = 0.64
+  const W = 12.05
+  const gap = 0.35
+  const colW = (W - 2 * gap) / 3
+  const x = [0, 1, 2].map((i) => L + i * (colW + gap))
+  const bottom = 6.02
+  const title = view.headline
+  const titlePt = fitPt(title, { w: W, h: 0.9, pt: 30, min: 22, em: 0.55, leading: 1.1 })
+  // A one-line headline gives the three parts more room.
+  const top = Math.max(1.5, 0.76 + textHeight(title, { w: W, pt: titlePt, em: 0.55, leading: 1.1 }) + 0.3)
+  const body = top + 0.66
+  const MIN_ART = 1.15
+
+  // 1. The challenge: one sentence of context and the figure that frames the problem (one the sentence does not say).
+  const context = sentences(view.challenge.summary[0] ?? view.challenge.points[0] ?? '', 1)
+  const contextPt = fitPt(context, { w: colW, h: 1.1, pt: 15, min: 12 })
+  const contextH = Math.min(1.1, textHeight(context, { w: colW, pt: contextPt }) + 0.08)
+  const heroIds = new Set(view.results.hero.map((m) => m.id))
+  const stat = view.challenge.metrics.find((m) => !heroIds.has(m.id) && !context.includes(m.display)) ?? null
+  let y1 = body + contextH + 0.15
+  let statData = null
+  if (stat) {
+    const label = capFirst(stat.label)
+    const valueW = Math.min(1.75, Math.max(0.9, estimateWidth(stat.display, 30) + 0.3))
+    const box = { x: x[0], y: y1, w: colW, h: 0.95 }
+    statData = { value: stat.display, valuePt: fitPt(stat.display, { w: valueW, h: 0.7, pt: 30, min: 22, em: 0.6 }), valueW, label, labelPt: fitPt(label, { w: colW - valueW - 0.45, h: 0.8, pt: 12.5, min: 10 }), box }
+    y1 += box.h + 0.15
+  }
+
+  // One real artifact from the work, under the part it shows, scaled to fit without cropping: the first candidate with
+  // room to be seen (under the challenge after the stat, or under the first three methods).
+  const METHOD_ROW = 0.62
+  const room = (column) => (column === 'approach' ? bottom - (body + 3 * METHOD_ROW + 0.1) : bottom - y1) - 0.34
+  const art = artifacts.filter((a) => a?.png).find((a) => room(a.column) >= MIN_ART) ?? null
+  let artData = null
+  if (art) {
+    const col = art.column === 'approach' ? 1 : 0
+    const y = col === 1 ? body + 3 * METHOD_ROW + 0.1 : y1
+    const ratio = art.size ? art.size.w / art.size.h : 16 / 9
+    const w = Math.min(colW, room(art.column) * ratio)
+    const h = w / ratio
+    const caption = art.media.caption ?? null
+    artData = { id: art.media.id, path: art.png, x: x[col], y, w, h, tag: LABELS_LOCAL.artifact, footY: y + h + 0.07, caption, captionPt: caption ? fitPt(caption, { w: colW - 1.15, h: 0.26, pt: 9, min: 7.5 }) : null }
+  }
+
+  // 2. What we did: the CI methods as a path of badges, each with one short line.
+  const methods = view.approach.methods.slice(0, artData && art.column === 'approach' ? 3 : 4)
+  const methodRow = artData && art.column === 'approach' ? METHOD_ROW : Math.min(0.84, (bottom - body) / Math.max(1, methods.length))
+  const methodPt = Math.min(...methods.map((m) => fitPt(m.text, { w: colW - 0.62, h: methodRow - 0.3, pt: 12, min: 10 })))
+  const methodData = methods.map((m, i) => ({ icon: METHOD_ICONS[m.method] ?? 'sparkles', name: m.name, text: m.text, y: body + i * methodRow }))
+
+  // Without an artifact under the challenge, up to two challenge points fill that column (none the context or the
+  // stat already says).
+  let pointsData = null
+  if (!artData || art.column !== 'challenge') {
+    const pts = view.challenge.points.filter((p) => overlap(p, context) < 0.6 && !(stat && p.includes(stat.display))).slice(0, 2)
+    const h = bottom - y1 - 0.05
+    if (pts.length && h >= 0.6) pointsData = { items: pts, y: y1, h, pt: fitPt(pts.join('\n'), { w: colW - 0.3, h, pt: 13, min: 10.5, indent: 0.3, paraGap: 0.45 }) }
+  }
+
+  // 3. The impact: two hero numbers and what changed.
+  const hero = view.results.hero.slice(0, 2)
+  const cardH = 1.24
+  const heroData = hero.map((m, i) => {
+    const label = capFirst(m.label)
+    return { value: m.display, valuePt: fitPt(m.display, { w: colW - 0.5, h: 0.62, pt: 38, min: 26, em: 0.6 }), label, labelPt: fitPt(label, { w: colW - 0.5, h: 0.46, pt: 12.5, min: 10 }), y: body + i * (cardH + 0.16) }
+  })
+  const change = view.results.changePoints[0] ?? view.results.accomplished[0] ?? null
+  const changeY = body + hero.length * (cardH + 0.16) + 0.05
+  const changeData = change ? { heading: 'What changed', text: change, y: changeY, pt: fitPt(change, { w: colW, h: Math.max(0.4, bottom - changeY - 0.3), pt: 13, min: 10.5 }) } : null
+
+  const lesson = view.lesson ? { label: 'The CI lesson', text: view.lesson, pt: fitPt(view.lesson, { w: W - 2.05, h: 0.52, pt: 14, min: 10.5, em: 0.53, leading: 1.1 }) } : null
+  return {
+    eyebrow: `${LABELS.customerZero} | ${view.label}`.toUpperCase(),
+    title, titlePt,
+    columns: { x, w: colW, top, headings: ['The challenge', 'What we did', 'The impact'] },
+    context: { text: context, pt: contextPt, y: body, h: contextH },
+    stat: statData,
+    points: pointsData,
+    methods: { rows: methodData, pt: methodPt, row: methodRow },
+    artifact: artData,
+    hero: { items: heroData, cardH },
+    change: changeData,
+    lesson,
+    marker: view.marker,
+  }
 }
 
-/** Template variables and overrides for the one-slide EBC case study. */
-export function caseSlideData(view) {
-  const F = templateFields()
-  const variables = { title: view.headline, 'challenge-heading': 'The Challenge', 'approach-heading': 'How CI Transformed' }
-  const overrides = []
-  const style = (target, fontSize) => overrides.push({ op: 'styleText', target, fontSize })
+const LABELS_LOCAL = { artifact: 'From the work' }
 
-  // The CI lesson runs under the assertion title, in the space above the two panels.
-  if (view.lesson) {
-    const text = `The CI lesson: ${view.lesson}`
-    overrides.push({ op: 'addText', id: 'ci-lesson', text, x: 0.534, y: 1.0, w: 12.27, h: 0.46, style: { fontFace: 'Segoe UI Semibold', fontSize: fitPt(text, { w: 12.2, h: 0.44, pt: 14, min: 11 }), color: hex(BC.plum), align: 'left' } })
+/**
+ * Real artifacts a case slide may show, in order, as { media, column }: formats.slide.artifact alone when set (under
+ * artifact_column), else the deck's challenge visual and then the video's artifacts in scene order, each under the
+ * part it shows. Only media the tier may show is in the view, so internal-only artifacts never reach the external slide.
+ */
+export function slideArtifacts(view) {
+  const s = view.formats.slide ?? {}
+  if (s.artifact === false) return []
+  if (s.artifact) return view.media.byId[s.artifact] ? [{ media: view.media.byId[s.artifact], column: s.artifact_column ?? 'challenge' }] : []
+  const order = ['challenge', 'before', 'approach', 'unlocks', 'results', 'power']
+  const out = view.challengeVisual ? [{ media: view.challengeVisual, column: 'challenge' }] : []
+  for (const a of [...(view.formats.video.artifacts ?? [])].sort((p, q) => order.indexOf(p.scene) - order.indexOf(q.scene))) {
+    if (!out.some((o) => o.media.id === a.media.id)) out.push({ media: a.media, column: ['challenge', 'before'].includes(a.scene) ? 'challenge' : 'approach' })
   }
+  return out
+}
 
-  const points = view.challenge.points.slice(0, 3)
-  variables['challenge-bullets'] = points.join('\n')
-  const bp = fitPt(points.join('\n'), { w: 6.0, h: 1.45, pt: 14, min: 11, indent: 0.25 })
-  if (bp < 14) style('challenge-bullets', bp)
-
-  const shown = points.join(' ')
-  const stat = view.challenge.metrics.find((m) => !shown.includes(m.display)) ?? null
-  if (view.challengeVisual?.path) {
-    overrides.push({ op: 'replaceImage', target: 'challenge-visual', path: view.challengeVisual.path })
-    variables['challenge-caption'] = view.challengeVisual.caption ?? ''
-  } else {
-    for (const t of ['challenge-visual', 'challenge-chevron', 'challenge-caption']) overrides.push({ op: 'delete', target: t })
-    if (stat) {
-      const valuePt = fitPt(stat.display, { w: 2.4, h: 0.9, pt: 40, min: 28, em: 0.6 })
-      // Place the label just after the value's estimated width instead of at a fixed column.
-      const valueW = Math.min(2.7, Math.max(1.2, estimateWidth(stat.display, valuePt) + 0.35))
-      const labelX = 0.95 + valueW + 0.2
-      overrides.push(
-        { op: 'addText', id: 'challenge-stat-value', text: stat.display, x: 0.95, y: 3.5, w: valueW, h: 0.95, style: { fontFace: 'Segoe UI Semibold', fontSize: valuePt, color: hex(BC.burgundy), align: 'left' } },
-        { op: 'addText', id: 'challenge-stat-label', text: capFirst(stat.label), x: labelX, y: 3.6, w: 6.55 - labelX, h: 1.1, style: { fontFace: 'Segoe UI', fontSize: fitPt(capFirst(stat.label), { w: 6.5 - labelX, h: 1.0, pt: 14, min: 11 }), color: '000000' } },
-      )
-    }
-  }
-
-  const methods = view.approach.methods.slice(0, 4)
-  // Right-column boxes in the source slide run past the panel edge; keep them inside it.
-  const methodBox = { 1: { w: 2.04, h: 1.25 }, 2: { w: 2.15, h: 1.2 }, 3: { w: 1.93, h: 1.3 }, 4: { w: 2.15, h: 1.4 } }
-  const methodPt = Math.min(...methods.map((m, i) => fitPt(m.text, { ...methodBox[i + 1], pt: 14, min: 11 })))
-  methods.forEach((m, i) => {
-    const n = i + 1
-    variables[`method-${n}`] = m.text
-    if (methodPt < 14) style(`method-${n}`, methodPt)
-    if (n === 2 || n === 4) overrides.push({ op: 'resize', target: `method-${n}`, w: methodBox[n].w, h: methodBox[n].h })
-    const badge = F[`badge-${n}`]
-    overrides.push({ op: 'delete', target: `glyph-${n}` })
-    // Template overrides embed the SVG file as-is, so icons are pre-colored white (see writeIcons).
-    if (badge) overrides.push({ op: 'addIcon', id: `method-icon-${n}`, icon: `icons/${METHOD_ICONS[m.method] ?? 'sparkles'}-ffffff.svg`, x: badge.x + 0.1, y: badge.y + 0.1, w: badge.w - 0.2, h: badge.h - 0.2 })
-  })
-  for (let n = methods.length + 1; n <= 4; n++) for (const t of [`method-${n}`, `badge-${n}`, `glyph-${n}`]) overrides.push({ op: 'delete', target: t })
-
-  const change = view.results.changePoints.slice(0, 2)
-  if (change.length) {
-    variables['change-bullets'] = change.join('\n')
-    const cp = fitPt(change.join('\n'), { w: 5.5, h: 1.25, pt: 16, min: 12, indent: 0.25 })
-    if (cp < 16) style('change-bullets', cp)
-  } else {
-    overrides.push({ op: 'delete', target: 'change-bullets' }, { op: 'delete', target: 'change-arrow' })
-  }
-
-  const hero = view.results.hero.slice(0, 2)
-  const slots = [{ value: 'metric-1-value', label: 'metric-1-label' }, { value: 'metric-2-value', label: 'metric-2-label' }]
-  hero.forEach((m, i) => {
-    const s = slots[i]
-    const lbl = F[s.label]
-    variables[s.value] = m.display
-    variables[s.label] = capFirst(m.label)
-    // The value box is narrower than its label; widen it to the label so longer forms ("~3 days") stay on one line.
-    overrides.push({ op: 'move', target: s.value, x: lbl.x, y: F[s.value].y }, { op: 'resize', target: s.value, w: lbl.w, h: F[s.value].h })
-    const vp = fitPt(m.display, { w: lbl.w - 0.1, h: 0.5, pt: 24, min: 18, em: 0.58 })
-    if (vp < 24) style(s.value, vp)
-    overrides.push({ op: 'resize', target: s.label, w: lbl.w, h: 1.0 })
-    const lp = fitPt(capFirst(m.label), { w: lbl.w - 0.1, h: 0.98, pt: 16, min: 12 })
-    if (lp < 16) style(s.label, lp)
-  })
-  for (const s of slots.slice(hero.length)) overrides.push({ op: 'delete', target: s.value }, { op: 'delete', target: s.label })
-
-  if (view.marker) overrides.push({ op: 'addText', id: 'tier-marker', text: view.marker, x: 0.534, y: 6.98, w: 5.2, h: 0.3, style: { fontFace: 'Segoe UI Semibold', fontSize: 10, color: hex(BC.coral) } })
-  return { variables, overrides }
+/** Every string the case slide shows, for the vetting gate. */
+export function slideTexts(d) {
+  return [
+    ['eyebrow', d.eyebrow], ['title', d.title], ...d.columns.headings.map((h, i) => [`heading[${i}]`, h]), ['context', d.context.text],
+    ...(d.stat ? [['stat.value', d.stat.value], ['stat.label', d.stat.label]] : []),
+    ...(d.points?.items ?? []).map((p, i) => [`points[${i}]`, p]),
+    ...d.methods.rows.flatMap((m, i) => [[`methods[${i}].name`, m.name], [`methods[${i}].text`, m.text]]),
+    ...(d.artifact ? [['artifact.tag', d.artifact.tag], ...(d.artifact.caption ? [['artifact.caption', d.artifact.caption]] : [])] : []),
+    ...d.hero.items.flatMap((m, i) => [[`hero[${i}].value`, m.value], [`hero[${i}].label`, m.label]]),
+    ...(d.change ? [['change.heading', d.change.heading], ['change.text', d.change.text]] : []),
+    ...(d.lesson ? [['lesson.label', d.lesson.label], ['lesson.text', d.lesson.text]] : []),
+    ...(d.marker ? [['marker', d.marker]] : []),
+  ].map(([where, text]) => ({ where: `case-slide:${where}`, text }))
 }
 
 // PowerPoint spaces lines at the line-spacing multiple times Segoe UI's single spacing (about 1.2 times the size), and
@@ -288,74 +327,56 @@ export function caseNotes(view, audience) {
   return [view.headline + '.', sentences(view.challenge.summary[0], 3), sentences(view.approach.summary.at(-1), 2), hero ? `The results: ${hero}.` : '', view.lesson ? `The lesson: ${view.lesson}` : '', a ? a.angle : ''].filter(Boolean).join(' ')
 }
 
-function runBuilder(project, log) {
+export function runBuilder(project, log) {
   const tsx = join(PPT_BUILDER, 'node_modules', 'tsx', 'dist', 'cli.mjs')
   const out = execFileSync(process.execPath, [tsx, 'src/cli.ts', 'build', '--script', join(project, 'build.ts')], { cwd: PPT_BUILDER, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
   if (out.trim()) log(out.trim())
 }
 
-/** Copy every icon a template override references into the project, recolored from currentColor. */
-function writeIcons(project, overrides) {
-  for (const o of overrides) {
-    if (o.op !== 'addIcon') continue
-    const m = o.icon.match(/^icons\/(.+)-([0-9a-f]{6})\.svg$/i)
-    if (!m) continue
-    const svg = readFileSync(join(PPT_BUILDER, 'assets', 'icons', `${m[1]}.svg`), 'utf8').replace(/currentColor/g, `#${m[2].toUpperCase()}`)
-    mkdirSync(join(project, 'icons'), { recursive: true })
-    writeFileSync(join(project, o.icon), svg)
-  }
-}
-
-function addNotes(pptx, notes, workDir, label) {
+export function addNotes(pptx, notes, workDir, label) {
   const file = join(workDir, `${label}-notes.json`)
   writeFileSync(file, JSON.stringify(notes, null, 2))
   return execFileSync('python', [join(HERE, 'add_notes.py'), pptx, file], { encoding: 'utf8' }).trim()
 }
 
-/** Renderer contract: see src/lib/spec.mjs viewFor. `name` is the deliverable stem for "Deck". */
+/** Brand colors and assets the PPTX Builder build script draws with. */
+export function brandFor() {
+  return {
+    navy: hex(BC.navy), sky: hex(BC.sky), quote: hex(BC.quote), quoteBar: hex(BC.quoteBar), plum: hex(BC.plum), coral: hex(BC.coral),
+    burgundy: hex(BC.burgundy), magenta: hex(BC.magenta), slate: hex(BC.slate), ink: hex(BC.ink), muted: hex(BC.muted), grey30: hex(BC.grey30), grey60: hex(BC.grey60),
+    cardTint: 'FDF0F0', ruleMid: 'C16BFF', logo: asset('microsoft-logo.png'),
+  }
+}
+
+/** A PPTX Builder project for one build: the build script and its data, with a clean output folder. */
+export function builderProject(view, version, suffix, data) {
+  const project = join(PPT_BUILDER, 'projects', `cz-${view.slug}-${view.tier}-${version}${view.variant ? `-${view.variant}` : ''}${suffix ? `-${suffix}` : ''}`)
+  rmSync(join(project, 'output'), { recursive: true, force: true })
+  mkdirSync(project, { recursive: true })
+  writeFileSync(join(project, 'data.json'), JSON.stringify(data, null, 2))
+  copyFileSync(join(HERE, 'story-deck.ts'), join(project, 'build.ts'))
+  return project
+}
+
+/** Renderer contract: see src/lib/spec.mjs viewFor. The deck format is the 5-8 slide story deck (the case slide is the slide format). */
 export async function build({ view, outDir, workDir, name, log = console.log, options = {} }) {
   const version = options.version ?? (name.match(/\bv\d+$/)?.[0] ?? 'v1')
   const audience = options.audience ?? (view.tier === 'external' ? 'ebc' : 'cvp')
-  const project = join(PPT_BUILDER, 'projects', `cz-${view.slug}-${view.tier}-${version}`)
-  rmSync(join(project, 'output'), { recursive: true, force: true })
-  mkdirSync(project, { recursive: true })
-
-  const brand = {
-    navy: hex(BC.navy), sky: hex(BC.sky), quote: hex(BC.quote), quoteBar: hex(BC.quoteBar), plum: hex(BC.plum), coral: hex(BC.coral),
-    muted: hex(BC.muted), cardTint: 'FDF0F0', ruleMid: 'C16BFF', logo: asset('microsoft-logo.png'),
-  }
-  const caseSlide = view.formats.deck.case_slide ? caseSlideData(view) : null
-  const storyDeck = view.formats.deck.story_deck ? storyDeckData(view, audience) : null
-  const data = { title: view.title, label: view.label, tier: view.tier, marker: view.marker, brand, output: { caseSlide: 'output/case-slide.pptx', storyDeck: 'output/story-deck.pptx' }, caseSlide, storyDeck }
-  writeFileSync(join(project, 'data.json'), JSON.stringify(data, null, 2))
-  copyFileSync(join(HERE, 'story-deck.ts'), join(project, 'build.ts'))
-  if (caseSlide) writeIcons(project, caseSlide.overrides)
+  const storyDeck = storyDeckData(view, audience)
+  const data = { title: view.title, label: view.label, tier: view.tier, marker: view.marker, brand: brandFor(), output: { storyDeck: 'output/story-deck.pptx' }, caseSlide: null, storyDeck }
+  const project = builderProject(view, version, null, data)
   log(`deck: building through PPTX Builder (${project})`)
   runBuilder(project, log)
 
   const files = []
   const texts = []
-  const notes = {}
-  const caseName = name.replace(/ - Deck \(/, ' - Case slide (')
-  const deckName = name.replace(/ - Deck \(/, ' - Story deck (')
-  if (caseSlide) {
-    notes.caseSlide = [caseNotes(view, audience)]
-    log(`deck: ${addNotes(join(project, data.output.caseSlide), notes.caseSlide, workDir, 'case-slide')}`)
-    const dest = join(outDir, `${caseName}.pptx`)
-    copyFileSync(join(project, data.output.caseSlide), dest)
-    files.push({ path: dest, kind: 'pptx', label: 'EBC case slide' })
-    for (const { path, value } of strings(caseSlide)) if (VISIBLE.test(path)) texts.push({ where: `case-slide:${path}`, text: value })
-    texts.push({ where: 'case-slide:notes', text: notes.caseSlide[0] })
-  }
-  if (storyDeck) {
-    notes.storyDeck = notesFor(view, storyDeck.slides, audience)
-    log(`deck: ${addNotes(join(project, data.output.storyDeck), notes.storyDeck, workDir, 'story-deck')}`)
-    const dest = join(outDir, `${deckName}.pptx`)
-    copyFileSync(join(project, data.output.storyDeck), dest)
-    files.push({ path: dest, kind: 'pptx', label: `Story deck (${storyDeck.slides.length} slides)` })
-    for (const { path, value } of strings(storyDeck)) if (VISIBLE.test(path)) texts.push({ where: `story-deck:${path}`, text: value })
-    notes.storyDeck.forEach((n, i) => texts.push({ where: `story-deck:notes[${i + 1}]`, text: n }))
-  }
+  const notes = { storyDeck: notesFor(view, storyDeck.slides, audience) }
+  log(`deck: ${addNotes(join(project, data.output.storyDeck), notes.storyDeck, workDir, 'story-deck')}`)
+  const dest = join(outDir, `${name.replace(/ - Deck \(/, ' - Story deck (')}.pptx`)
+  copyFileSync(join(project, data.output.storyDeck), dest)
+  files.push({ path: dest, kind: 'pptx', label: `Story deck (${storyDeck.slides.length} slides)` })
+  for (const { path, value } of strings(storyDeck)) if (VISIBLE.test(path)) texts.push({ where: `story-deck:${path}`, text: value })
+  notes.storyDeck.forEach((n, i) => texts.push({ where: `story-deck:notes[${i + 1}]`, text: n }))
   writeFileSync(join(workDir, 'deck-data.json'), JSON.stringify({ ...data, notes }, null, 2))
   return { files, texts, notes: [`PPTX Builder project: ${project}`, `audience angle: ${audience}`] }
 }

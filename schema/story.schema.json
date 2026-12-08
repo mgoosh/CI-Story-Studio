@@ -355,9 +355,17 @@
         "deck": {
           "type": "object", "additionalProperties": false,
           "properties": {
-            "case_slide": { "oneOf": [{ "type": "boolean" }, { "const": "internal" }], "default": "internal", "description": "The one-slide EBC case study: internal (default, internal tier only), true (both tiers) or false." },
-            "story_deck": { "type": "boolean", "default": true },
-            "challenge_visual": { "type": "string", "description": "Media id shown in the case slide challenge panel." }
+            "case_slide": { "oneOf": [{ "type": "boolean" }, { "const": "internal" }], "description": "No longer used: the one-slide case study is its own format (slide)." },
+            "story_deck": { "type": "boolean", "description": "No longer used: the deck format is the story deck." },
+            "challenge_visual": { "type": "string", "description": "Media id of a challenge visual; the case slide shows it when formats.slide.artifact is not set." }
+          }
+        },
+        "slide": {
+          "type": "object", "additionalProperties": false,
+          "description": "The one-slide case study: the challenge, what we did and the impact, left to right, with the CI lesson as a band.",
+          "properties": {
+            "artifact": { "oneOf": [{ "type": "string" }, { "const": false }], "description": "Media id of the real artifact the slide shows (default: the challenge visual, else the video's first artifact); false shows none." },
+            "artifact_column": { "enum": ["challenge", "approach"], "description": "Which part the artifact sits under (default challenge)." }
           }
         },
         "one_pager": {

@@ -106,7 +106,8 @@ formats:
   # presenter: { media: <video-clip id>, name: "<person, in entities>", role: "<role shown externally>" } for a
   #   human-led video; write the take with: node src/cli.mjs camera-script "<this file>"
   video: { voice: af_heart }
-  deck: { case_slide: internal, story_deck: true }
+  # The case slide shows the first artifact with room; pick one with slide: { artifact: <media id>,
+  #   artifact_column: challenge or approach }, or slide: { artifact: false } for none.
   email: { variants: [cvp-fyi, ebc-followup] }
 
 approvals:

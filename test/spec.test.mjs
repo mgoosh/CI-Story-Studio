@@ -211,11 +211,12 @@ test('Gate A flags machine-written phrasing and CI taking credit for the team, b
   assert.ok(!lintStory(mutated(() => {})).warnings.some((w) => /machine-written|team's work/.test(w.message)), 'the fixture reads clean')
 })
 
-test('the single-slide case study is internal-only unless the story opts in', () => {
-  const caseSlide = (tier, deck) => viewFor(mutated((s) => { if (deck) s.formats = { ...(s.formats ?? {}), deck } }), tier).formats.deck.case_slide
-  assert.deepEqual([caseSlide('internal'), caseSlide('external')], [true, false])
-  assert.deepEqual([caseSlide('internal', { case_slide: true }), caseSlide('external', { case_slide: true })], [true, true])
-  assert.deepEqual([caseSlide('internal', { case_slide: false }), caseSlide('external', { case_slide: false })], [false, false])
+test('the case slide is its own format for both tiers; the retired deck options only leave a note', () => {
+  const loaded = mutated((s) => { s.formats = { ...(s.formats ?? {}), deck: { case_slide: 'internal', story_deck: true }, slide: { artifact_column: 'approach' } } })
+  assert.deepEqual(TIERS.map((t) => viewFor(loaded, t).formats.slide), [{ artifact_column: 'approach' }, { artifact_column: 'approach' }])
+  const r = lintStory(loaded)
+  assert.deepEqual(r.errors, [])
+  assert.deepEqual(r.info.filter((x) => x.path.startsWith('formats.deck')).map((x) => x.path), ['formats.deck.case_slide', 'formats.deck.story_deck'])
 })
 
 test('number tokens normalize hero forms', () => {
