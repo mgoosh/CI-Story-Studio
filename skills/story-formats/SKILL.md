@@ -1,6 +1,6 @@
 ---
 name: story-formats
-description: "Use when building, checking or troubleshooting CI Story Studio deliverables: what each format renderer (deck, one-pager, email, video) makes, the story.yaml options it reads, how to QA it, and its known limits."
+description: "Use when building, checking or troubleshooting CI Story Studio deliverables: what each format renderer (case slide, story deck, one-pager, email, video) makes, the story.yaml options it reads, the build flags (variant, audience, theme), how to QA it, and its known limits."
 ---
 
 # Story formats
@@ -10,7 +10,7 @@ internal and external outputs come from the same text. Build through the main CL
 vets every visible string:
 
 ```
-node src/cli.mjs build <story.yaml> [--formats onepager,slide,video | all | deck,email] --tier both [--version vN] [--force] [--variant <name>] [--audience ebc|frontier|cvp] [--out <dir>]
+node src/cli.mjs build <story.yaml> [--formats onepager,slide,video | all | deck,email] --tier both [--version vN] [--force] [--variant <name>] [--audience ebc|frontier|cvp] [--theme sunset|dark] [--out <dir>]
 ```
 
 - The standard package is the two-page one-pager, the one-slide case study and the short video (sprint review,
@@ -27,6 +27,9 @@ node src/cli.mjs build <story.yaml> [--formats onepager,slide,video | all | deck
   Each build records that fingerprint in `manifest.json`; builds without one count as changed.
 - `--audience` picks the angle wherever a format has an audience slot (default: the variant's audience, else EBC
   external, CVP internal). `--variant <name>` builds an audience variant of the approved story (story-intake skill).
+- `--theme <name>` builds with another brand theme from `brand\tokens.json` (default: its `theme`, `sunset`). `dark`
+  restyles the one-pager and the case slide; the video and the email keep the sunset art. Use it with `--out` for
+  previews until leadership picks a look (ci-brand skill, Brand themes); the manifest records the theme.
 - Each tier folder gets `manifest.json` (files, notes and every visible text) and `vetting-report.txt`. Any other file
   in a version folder (a hand-made copy, an export) is vetted as "not built here"; see the story-vetting skill.
 - Scratch for the main CLI goes to `work\<slug>\<tier>\<format>\`.
@@ -191,7 +194,8 @@ voice over graphics and real visuals) and the team's gemba-film principles:
   [--no-captions] [--test-clip] [--test-presenter[=audio]]`. `--shots-only` makes the script, narration, stills and
   contact sheets in about a minute, with pace estimated from the stills; review those before a full render.
 - Look at `work\<slug>\<tier>\video\sheets\sheet-*.png` and read `qa.json`. Pace targets come from the profile:
-  `measured` at least 6 picture changes a minute and no hold over 16 seconds, `punchy` at least 15 and no hold over 10
+  `measured` at least 6 picture changes a minute and no hold over 18 seconds (a quote shown a sentence at a time on
+  one card changes text but barely the frame), `punchy` at least 15 and no hold over 10
   (measured on the clean MP4: 1 frame a second at 43x24 grayscale, a mean difference over 8 counts as a change, and a
   run of changed seconds counts once, since a dissolve can straddle two samples). On that measure the Agents, Unlocked
   v3 cut (punchy) changed 14.4 times a minute; the measured cut of the same story about 10.6. Other targets: no

@@ -59,7 +59,7 @@ const FORMATS = {
 // often, for EBC and Frontier Co. decks) and the short video. The email and the story deck are built on demand with
 // --formats; "all" builds every format (one-pager before email, which attaches it).
 const STANDARD = ['onepager', 'slide', 'video']
-const ALL = ['onepager', 'slide', 'deck', 'email', 'video']
+export const ALL = ['onepager', 'slide', 'deck', 'email', 'video']
 
 /** Output root for a tier: the story library, or --out when given. */
 const tierBase = (a, storyFile, tier) => (a.out ? resolve(a.out, tier) : join(storyDirOf(storyFile), 'outputs', tier))

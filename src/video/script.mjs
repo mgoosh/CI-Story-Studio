@@ -17,9 +17,10 @@ export const BUDGET = { maxWords: 300, targetSeconds: 128, minSeconds: 105, maxS
 // artifact long enough to read, and moves without overshoot; the voice keeps its natural speed, so the two minutes
 // still carry every CI beat. `punchy` keeps the explainer pace for a short social or mobile cut. gap and sceneGap
 // override PACE; hold drives the beat planner; fade and calm drive the stage; quoteWords caps a quote card (a calm cut
-// shows a quote a sentence at a time); qa sets the pace targets the build reports against.
+// shows a quote a sentence at a time); qa sets the pace targets the build reports against (a quote read a sentence at a
+// time on one card changes text but barely the frame, so the measured hold limit leaves room for it).
 export const PACES = {
-  measured: { speed: 1, gap: 0.45, sceneGap: 0.9, hold: { max: 9, min: 3.4, artifact: 6.5, tail: 1, thin: true }, fade: 0.55, calm: true, quoteWords: 24, qa: { minPerMinute: 6, maxHold: 16 } },
+  measured: { speed: 1, gap: 0.45, sceneGap: 0.9, hold: { max: 9, min: 3.4, artifact: 6.5, tail: 1, thin: true }, fade: 0.55, calm: true, quoteWords: 24, qa: { minPerMinute: 6, maxHold: 18 } },
   punchy: { speed: 1, gap: PACE.gap, sceneGap: PACE.sceneGap, hold: HOLD, fade: 0.28, calm: false, quoteWords: SCREEN_WORDS, qa: { minPerMinute: 15, maxHold: 10 } },
 }
 export const DEFAULT_PACE = 'measured'

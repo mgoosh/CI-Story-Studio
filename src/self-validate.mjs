@@ -1,13 +1,12 @@
 // End-to-end self-check: build the fictional Contoso story through every format and both tiers, then verify the files
-// and the gates. Usage: npm run self-validate [-- --formats deck,email] [--skip-video]
+// and the gates. Usage: npm run self-validate [-- --formats slide,email] [--skip-video]
 import { existsSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { join } from 'node:path'
-import { args, main as cli } from './cli.mjs'
+import { ALL, args, main as cli } from './cli.mjs'
 import { ROOT, WORK } from './lib/paths.mjs'
 
 const a = args(process.argv.slice(2))
-const available = ['deck', 'onepager', 'email', 'video'].filter((f) => existsSync(join(ROOT, 'src', f, 'index.mjs')))
-let formats = a.formats ? String(a.formats).split(',') : available
+let formats = a.formats ? String(a.formats).split(',') : ALL
 if (a['skip-video']) formats = formats.filter((f) => f !== 'video')
 const out = join(WORK, 'self-validate')
 rmSync(out, { recursive: true, force: true })

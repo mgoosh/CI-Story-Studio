@@ -56,9 +56,20 @@ framework) and from PPTX Builder's design system. Machine-readable values live i
   approach, headings in burgundy caps); quote with circular photo. Back: gradient card (before, accomplished),
   key unlocks with icon tiles, brand rule, navy band with "The Power of CI to Transform the Way We Work" and a numbered
   list, copyright line.
-- EBC case slide (16:9): burgundy assertion title; rounded panels "The Challenge" (bullets plus a visual or a big stat)
-  and "How CI Transformed" (2x2 gradient icon badges); gradient results band with two change bullets, an arrow and two
-  hero metrics. PPTX Builder template `ebc-case-slide`.
+- Case slide (16:9, sprint review, December 2026: one slide, not the text-heavy kind): burgundy assertion title, then
+  three numbered parts read left to right: "The challenge" (one sentence, a figure and a real artifact labeled "From
+  the work"), "What we did" (the CI methods as a path of gradient icon badges) and "The impact" (two big hero
+  metrics and what changed). The CI lesson runs as a band across the bottom. Drawn by CI Story Studio's `caseSlide()`
+  through PPTX Builder (the old `ebc-case-slide` template is retired).
+
+### Brand themes
+
+`tokens.json` holds the active `theme` and the `themes` it can switch to. `sunset` (the current look, every value
+above) is the default; `dark` (a black hero band with white type and a white wordmark, black and charcoal type on white
+pages, neutral grey cards and coral accents; the case slide is black) is an option in the direction of the Frontier
+Co. look, in review with leadership (December 2026). The dark theme covers the one-pager and the case slide; the video
+and the email keep the sunset art until a theme is chosen. Preview with `build <story.yaml> --theme dark --out
+<scratch>`; make a theme the default only when leadership picks it, by setting `theme` in `tokens.json`.
 
 ## Voice rules
 
