@@ -28,6 +28,10 @@ Scratch text goes to `C:\tools\ci-story-studio\work\<slug>\`, never OneDrive.
 
 ## 3. Write story.yaml
 
+- Name the engagement and its owner: `meta.engagement` (as in the CI Event Repository) and `meta.engagement_owner`, the
+  person who led the engagement (usually the CI practitioner who ran it). Gate A is their approval, so add them to
+  `entities` too. `new` refuses a second story for an engagement that already has one: tell it to another audience
+  with a variant instead (step 5).
 - Follow the nine beats in the ci-brand skill. Write for the ear and the eye: concrete, active, no filler.
 - Credit the team: CI facilitated, the team redesigned and delivered. Gate A warns when a sentence makes CI the doer
   of the team's work ("the CI team redesigned...") and on phrasing that reads as machine-written ("side quest").
@@ -43,21 +47,47 @@ Scratch text goes to `C:\tools\ci-story-studio\work\<slug>\`, never OneDrive.
 - Quotes: verbatim from the source, punctuation tidied (no em dashes). Record `consent` (internal and external) and set
   `edited: true` if wording was tightened. Never quote jokes about religion, politics or named executives' mistakes.
 - Hero metrics: two or three results metrics, `verified` where possible. Headline under 55 characters once rendered.
+- Results that held (sprint review, December 2026: a story shows value that lasted, not just a completed kaizen): each
+  hero result gets `sustained: { since, through, source }`, when it first reached that level and the latest
+  measurement that shows it still does (`through` defaults to `as_of`). Gate A warns below 90 days, and an external
+  story cannot lead with a result under 90 days or with a target (`direction: target`). Ask the owner for the trend;
+  do not infer it from a single after-value.
 - The CI lesson (`story.lesson`): one sentence another team could apply, under 160 characters, no numbers needed.
   It closes every format.
 - Video wording: any challenge point, before point, unlock or power item over 14 words gets a `screen:` short form
   (bullets become `{ text: ..., screen: ... }`). The video shows the short form; the narration keeps the full text.
   Add `formats.video.hook` when the story has a sharp opening question or number (placeholders keep it tier-safe).
 - Real artifacts: slides from the source deck (`kind: slide` with the deck `path` and `slide` number), process maps or
-  screenshots, placed with `formats.video.artifacts`. Tag them `tiers: [internal]` unless the image itself is cleared
-  for external use; Gate A cannot read text inside images.
+  screenshots, placed with `formats.video.artifacts`. Every artifact traces to a source: a slide whose deck is in
+  `sources` traces by its path; any other artifact needs `source: { ref, locator }`. Never make an artifact up (draw a
+  process map, mock a screenshot): if the work has none, show none. Tag them `tiers: [internal]` unless the image
+  itself is cleared for external use; Gate A cannot read text inside images.
 
-## 4. Gate A
+## 4. Gate A: the engagement owner approves the facts
 
-- `node src/cli.mjs lint <story.yaml>` until there are no errors. Review warnings with the user.
+- `node src/cli.mjs lint <story.yaml>` until there are no errors. Review warnings with the user. Errors marked
+  `[external only]` (a result that has not held yet) block only external builds.
 - `node src/cli.mjs view <story.yaml> --tier external` and read the external wording aloud: does it still make sense?
 - `node src/cli.mjs interview <story.yaml>` writes `interview\interview-guide.md`: the 15-minute practitioner interview
   plus the specific gaps and consents still open.
-- Present Gate A to the user: the story in five lines, the hero metrics with sources, what is internal-only, open
-  consents, and conflicts found (for example existing collateral with different numbers). Do not build until the user
-  approves; then set `meta.status: gate-a-approved`.
+- Present the story to the user: the story in five lines, the hero metrics with sources, what is internal-only, open
+  consents, and conflicts found (for example existing collateral with different numbers).
+- Gate A is the engagement owner's approval, never the user's on their behalf (sprint review, December 2026):
+  1. `node src/cli.mjs baseline <story.yaml>` writes `approvals\gate-a-packet-<date>.pdf`: every figure, other number,
+     quote, artifact (with a picture) and source the formats will use. The user sends it to the engagement owner.
+  2. When the owner approves (their own reply, in their words), record it:
+     `node src/cli.mjs approve-baseline <story.yaml> --by "<engagement owner>"`. It sets `approvals.baseline` (who,
+     when and a fingerprint of the facts) and `meta.status: gate-a-approved`, and saves the approved facts in
+     `approvals\baseline.json`.
+- Builds work before the approval, but every internal output carries "DRAFT, pending owner approval". After it, a
+  changed figure, number, quote, artifact or source is a Gate A error that lists what changed, until the owner approves
+  the change (steps 1 and 2 again). Framing is not a fact: titles, narrative, audience angles, which metrics lead and
+  variants change without a new approval.
+
+## 5. Another audience: a variant, not a new story
+
+One approved story per engagement, with controlled variations (sprint review, December 2026). A variant in
+`variants:` reframes the approved story for one audience: `headline`, `summary`, `hook`, `lesson`, `lead_metrics`
+(approved metrics, in the order to lead with) and `audience` (which angle to use). It cannot add figures, quotes or
+artifacts, its text is checked like the rest, and it needs no new Gate A, so anyone can make one. Build it with
+`build <story.yaml> --variant <name>`; its files are named "(tier, name)".

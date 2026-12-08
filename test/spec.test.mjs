@@ -4,9 +4,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import YAML from 'yaml'
-import { lintStory } from '../src/lib/lint.mjs'
-import { formatInputs, loadStory, TIERS, viewFor } from '../src/lib/spec.mjs'
+import { blockingErrors, heldFor, lintStory, readiness } from '../src/lib/lint.mjs'
+import { baselineState, factsFingerprint, formatInputs, loadStory, TIERS, viewFor } from '../src/lib/spec.mjs'
 import { applyEntities, entityRules, forbiddenChars, numberTokens } from '../src/lib/text.mjs'
+import { recordBaseline, withBaseline } from '../src/vetting/baseline.mjs'
 
 const FIXTURE = new URL('../fixtures/contoso/story.yaml', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')
 
@@ -77,6 +78,86 @@ test('format fingerprints change only for the formats and tiers a spec edit reac
   assert.deepEqual(changed((s) => { s.approvals = { ...s.approvals, status: 'approved' } }), ['deck/external', 'email/external', 'onepager/external', 'video/external'])
   assert.equal(changed((s) => { s.meta.title += ' today' }).length, 8)
   assert.deepEqual(changed((s) => { s.meta = Object.fromEntries(Object.entries(s.meta).reverse()) }), [])
+  // The owner's approval sets the internal draft marker too; a variant is not part of the base story's inputs.
+  assert.equal(changed((s) => { delete s.approvals.baseline }).length, 8)
+  assert.deepEqual(changed((s) => { s.variants.frontier.headline = 'Partners onboarded faster every month' }), [])
+  assert.notEqual(formatInputs(spec, 'onepager', 'internal', 'frontier'), base['onepager/internal'])
+})
+
+test("Gate A is the engagement owner's: drafts until they approve the facts, and a changed fact needs them again", () => {
+  const ok = loadStory(FIXTURE)
+  assert.equal(baselineState(ok.spec), 'approved')
+  assert.equal(viewFor(ok, 'internal').marker, null)
+  const pending = mutated((s) => { delete s.approvals.baseline })
+  assert.equal(viewFor(pending, 'internal').marker, 'DRAFT, pending owner approval')
+  assert.ok(lintStory(pending).warnings.some((w) => w.path === 'approvals.baseline' && /Megan Bowen has not approved/.test(w.message)))
+  // Framing is not a fact: a new headline, audience angle or lead order keeps the approval.
+  assert.equal(baselineState(mutated((s) => { s.meta.headline = 'Partners go live {{onboarding-cycle}} faster'; s.audiences.ebc.ask = 'Who owns your intake?'; s.story.results.hero_metrics.reverse() }).spec), 'approved')
+  // A changed figure is: Gate A lists it and blocks every tier until the owner approves again.
+  const changed = mutated((s) => { s.metrics.find((m) => m.id === 'onboarding-cycle').value = 70 })
+  const r = lintStory(changed)
+  const e = r.errors.find((x) => x.path === 'approvals.baseline')
+  assert.match(e.message, /facts changed since Megan Bowen approved them on 2026-11-30 \(metrics: onboarding-cycle changed\)/)
+  assert.ok(TIERS.every((t) => blockingErrors(r, t).includes(e)))
+  assert.equal(viewFor(changed, 'internal').marker, 'DRAFT, pending owner approval')
+  // Only the engagement owner approves, and external approval waits for theirs.
+  assert.ok(lintStory(mutated((s) => { s.approvals.baseline.approved_by = 'Nestor Wilke' })).errors.some((x) => /approved by Nestor Wilke, but the engagement owner is Megan Bowen/.test(x.message)))
+  assert.ok(lintStory(mutated((s) => { delete s.approvals.baseline; s.approvals.status = 'approved' })).errors.some((x) => x.path === 'approvals.status'))
+  assert.throws(() => recordBaseline(changed, { by: 'Nestor Wilke' }), /--by must be Megan Bowen/)
+  const again = recordBaseline(changed, { by: 'megan bowen', on: '2026-12-08' })
+  assert.equal(again.fingerprint, factsFingerprint(changed.spec))
+  assert.equal(baselineState(loadStory(changed.file).spec), 'approved')
+})
+
+test('recording an approval edits only the approvals block and replaces an earlier approval', () => {
+  const text = ['meta:', '  slug: x', '  status: draft', '  tags: [a, b]', '', 'approvals:', '  status: not-requested', '  notes: keep me', ''].join('\n')
+  const once = withBaseline(text, { by: 'Megan Bowen', on: '2026-12-01', fingerprint: '0123456789abcdef' })
+  assert.deepEqual(once.split('\n'), ['meta:', '  slug: x', '  status: gate-a-approved', '  tags: [a, b]', '', 'approvals:', '  baseline:', '    approved_by: "Megan Bowen"', '    approved_on: 2026-12-01', '    fingerprint: 0123456789abcdef', '  status: not-requested', '  notes: keep me', ''])
+  const twice = withBaseline(once, { by: 'Megan Bowen', on: '2026-12-08', fingerprint: 'fedcba9876543210', note: 'Re-approved the new figure' })
+  assert.deepEqual(YAML.parse(twice).approvals, { baseline: { approved_by: 'Megan Bowen', approved_on: '2026-12-08', fingerprint: 'fedcba9876543210', notes: 'Re-approved the new figure' }, status: 'not-requested', notes: 'keep me' })
+  assert.match(withBaseline('meta:\n  slug: x\n', { by: 'A B', on: '2026-12-01', fingerprint: '0123456789abcdef' }), /\napprovals:\n {2}baseline:\n/)
+})
+
+test('a variant reframes the approved story for an audience but cannot add facts', () => {
+  const loaded = loadStory(FIXTURE)
+  const v = viewFor(loaded, 'external', { variant: 'frontier' })
+  assert.deepEqual([v.headline, v.audience, v.results.hero.map((m) => m.id)], ['Partners onboarded 4x more each month', 'frontier', ['partners-per-month', 'onboarding-cycle']])
+  assert.equal(viewFor(loaded, 'external').headline, 'Partner onboarding >65% faster in one quarter')
+  assert.throws(() => viewFor(loaded, 'internal', { variant: 'cvp' }), /unknown variant 'cvp'/)
+  const added = lintStory(mutated((s) => { s.variants.frontier.summary = 'Contoso Partner Operations onboarded 12 more partners a month with Continuous Improvement.' }))
+  assert.ok(added.errors.some((e) => e.path.startsWith('variants.frontier.summary') && /untraced number\(s\) 12/.test(e.message)))
+  assert.ok(added.errors.some((e) => e.path === 'external:variants.frontier.summary' && /12 are not approved for external use/.test(e.message)))
+  assert.match(viewFor(mutated((s) => { s.variants.frontier.summary = 'Contoso Partner Operations onboarded partners faster with Continuous Improvement.' }), 'external', { variant: 'frontier' }).summary, /^A partner operations team at Microsoft onboarded/)
+  // A variant is framing, so it does not touch the approved facts.
+  assert.equal(baselineState(mutated((s) => { s.variants.cvp = { audience: 'cvp', lead_metrics: ['handoffs-removed'] } }).spec), 'approved')
+})
+
+test('an artifact traces to a source: a slide from a source deck, or a source reference', () => {
+  const r = lintStory(mutated((s) => { delete s.media.find((m) => m.id === 'flow-chart').source }))
+  assert.ok(r.errors.some((e) => e.path === 'media.flow-chart' && /does not trace to a source/.test(e.message)))
+  const slide = lintStory(mutated((s) => {
+    s.sources[0].path = 'sources/readout.pptx'
+    s.media.push({ id: 'slide-map', kind: 'slide', path: 'sources/readout.pptx', slide: 4, tiers: ['internal'], consent: 'not-needed' })
+  }))
+  assert.ok(!slide.errors.some((e) => e.path === 'media.slide-map' && /trace/.test(e.message)))
+})
+
+test('a story leads with results that held: a warning internally, an external error', () => {
+  const m = (extra) => ({ id: 'x', display: '1', label: 'x', kind: 'count', source: { ref: 's' }, confidence: 'verified', external: { allowed: true }, ...extra })
+  assert.deepEqual(heldFor(m({ direction: 'target' })).plan, true)
+  assert.match(heldFor(m({})).why, /no evidence that it held/)
+  assert.deepEqual(heldFor(m({ sustained: { since: '2026-09-01', through: '2026-10-31' } })).days, 60)
+  assert.deepEqual([heldFor(m({ as_of: '2026-09', sustained: { since: '2026-06' } })).ok, heldFor(m({ as_of: '2026-09', sustained: { since: '2026-06' } })).days], [true, 92])
+  assert.equal(readiness(loadStory(FIXTURE).spec).status, 'ready')
+  // (Held evidence is a fact, so the test drops the recorded approval instead of tripping the baseline lock.)
+  const early = mutated((s) => { s.metrics.find((x) => x.id === 'handoffs-removed').sustained = { since: '2026-08', through: '2026-09' }; delete s.approvals.baseline })
+  const r = lintStory(early)
+  assert.equal(readiness(early.spec).status, 'too-early')
+  assert.ok(r.warnings.some((w) => w.path === 'metrics.handoffs-removed' && /held 31 days/.test(w.message)))
+  const ext = r.errors.find((e) => e.path === 'metrics.handoffs-removed')
+  assert.equal(ext.tier, 'external')
+  assert.deepEqual([blockingErrors(r, 'internal').length, blockingErrors(r, 'external').length], [0, 1])
+  assert.equal(readiness(mutated((s) => { s.metrics.find((x) => x.id === 'handoffs-removed').direction = 'target' }).spec).status, 'plan')
 })
 
 test('entity replacement keeps articles and sentence capitals readable', () => {

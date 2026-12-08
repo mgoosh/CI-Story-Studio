@@ -20,17 +20,60 @@ const schemaCheck = ajv.compile(schema)
 export const PLACEHOLDER_RE = /\{\{\s*([a-z0-9]+(?:-[a-z0-9]+)*)\s*\}\}/g
 export const TIERS = ['internal', 'external']
 
-const SPEC_KEY = { deck: 'deck', onepager: 'one_pager', email: 'email', video: 'video' }
+const SPEC_KEY = { deck: 'deck', onepager: 'one_pager', email: 'email', video: 'video', slide: 'slide' }
 const stable = (v) => (Array.isArray(v) ? v.map(stable) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, stable(v[k])])) : v)
+const hash16 = (v) => createHash('sha256').update(JSON.stringify(stable(v))).digest('hex').slice(0, 16)
 /**
- * Fingerprint of the spec sections a format reads for a tier: everything outside `formats` and `approvals`, the
- * format's own `formats.<key>` block, and `approvals` for external builds (the draft marker). Builds record it so an
+ * Fingerprint of the spec sections a format reads for a tier: everything outside `formats`, `approvals` and
+ * `variants`, the format's own `formats.<key>` block, the approvals that set the tier's draft marker (the owner's
+ * baseline approval for both tiers, all approvals externally) and the variant built, if any. Builds record it so an
  * amend can rebuild only the formats whose inputs changed.
  */
-export function formatInputs(spec, format, tier) {
-  const { formats = {}, approvals = null, ...core } = spec
-  const parts = [core, formats[SPEC_KEY[format] ?? format] ?? null, tier === 'external' ? approvals : null]
-  return createHash('sha256').update(JSON.stringify(stable(parts))).digest('hex').slice(0, 16)
+export function formatInputs(spec, format, tier, variant = null) {
+  const { formats = {}, approvals = null, variants = null, ...core } = spec
+  const marker = tier === 'external' ? approvals : { baseline: approvals?.baseline ?? null }
+  const parts = [core, formats[SPEC_KEY[format] ?? format] ?? null, marker]
+  if (variant) parts.push({ variant, ...(variants?.[variant] ?? {}) })
+  return hash16(parts)
+}
+
+// Media that shows the work itself (slides, process maps, screenshots): artifacts must trace to a source.
+export const ARTIFACT_KINDS = ['slide', 'screenshot', 'image']
+
+/**
+ * The facts the engagement owner approves at Gate A, the story's baseline: figures (with their sources, dates and the
+ * evidence that they held), quotes, other numbers, artifacts and sources. Framing is not a fact: titles, narrative,
+ * audience angles, variants, which metrics lead, external forms (approved at Gate C) and consent.
+ */
+export function baselineFacts(spec) {
+  return stable({
+    metrics: (spec.metrics ?? []).map(({ external, ...m }) => m),
+    quotes: (spec.quotes ?? []).map((q) => ({ id: q.id, text: q.text, speaker: q.speaker, source: q.source })),
+    allowed_numbers: (spec.allowed_numbers ?? []).map((n) => ({ value: n.value, source: n.source })),
+    artifacts: (spec.media ?? []).filter((m) => ARTIFACT_KINDS.includes(m.kind)).map((m) => ({ id: m.id, kind: m.kind, path: m.path, slide: m.slide ?? null, source: m.source ?? null })),
+    sources: (spec.sources ?? []).map((s) => ({ id: s.id, kind: s.kind, title: s.title, path: s.path ?? null, url: s.url ?? null, date: s.date ?? null })),
+  })
+}
+export const factsFingerprint = (spec) => hash16(baselineFacts(spec))
+
+/** Gate A state: 'approved' (the engagement owner approved these facts), 'changed' (facts changed since) or 'pending'. */
+export function baselineState(spec) {
+  const fp = spec.approvals?.baseline?.fingerprint
+  if (!fp) return 'pending'
+  return fp === factsFingerprint(spec) ? 'approved' : 'changed'
+}
+
+/** What differs between two baselineFacts snapshots, as readable lines ("metrics: fast-tracked changed"). */
+export function factChanges(before, after) {
+  const out = []
+  for (const section of ['metrics', 'quotes', 'allowed_numbers', 'artifacts', 'sources']) {
+    const key = (x, i) => String(x.id ?? x.value ?? i)
+    const A = new Map((before?.[section] ?? []).map((x, i) => [key(x, i), JSON.stringify(x)]))
+    const B = new Map((after?.[section] ?? []).map((x, i) => [key(x, i), JSON.stringify(x)]))
+    for (const [k, v] of B) if (!A.has(k)) out.push(`${section}: ${k} added`); else if (A.get(k) !== v) out.push(`${section}: ${k} changed`)
+    for (const k of A.keys()) if (!B.has(k)) out.push(`${section}: ${k} removed`)
+  }
+  return out
 }
 
 /** Parse story.yaml. Returns { spec, file, dir }. */
@@ -79,6 +122,9 @@ export function validateSpec(spec) {
   })
   ;(spec.quotes ?? []).forEach((q, i) => need(S, q.source.ref, `quotes[${i}].source.ref`, 'source'))
   ;(spec.allowed_numbers ?? []).forEach((n, i) => need(S, n.source.ref, `allowed_numbers[${i}].source.ref`, 'source'))
+  ;(spec.metrics ?? []).forEach((m, i) => need(S, m.sustained?.source?.ref, `metrics[${i}].sustained.source.ref`, 'source'))
+  ;(spec.media ?? []).forEach((m, i) => need(S, m.source?.ref, `media[${i}].source.ref`, 'source'))
+  for (const [name, v] of Object.entries(spec.variants ?? {})) (v.lead_metrics ?? []).forEach((id, i) => need(M, id, `variants.${name}.lead_metrics[${i}]`, 'metric'))
   need(MD, spec.formats?.one_pager?.quote_photo, 'formats.one_pager.quote_photo', 'media')
   need(Q, spec.formats?.one_pager?.back_quote, 'formats.one_pager.back_quote', 'quote')
   need(MD, spec.formats?.deck?.challenge_visual, 'formats.deck.challenge_visual', 'media')
@@ -154,11 +200,14 @@ export function mediaBlock(m, tier, quotesById) {
 /**
  * The renderer contract: everything a format needs, already resolved for one tier.
  * External views carry no internal-only metrics, cost figures, unconsented quotes or media, and every entity
- * (people, teams, codenames) is replaced by its external wording.
+ * (people, teams, codenames) is replaced by its external wording. A variant (spec.variants) reframes the approved
+ * story for an audience: its headline, summary, hook, lesson and lead metrics replace the base ones, and nothing else.
  */
-export function viewFor(loaded, tier) {
+export function viewFor(loaded, tier, { variant = null } = {}) {
   if (!TIERS.includes(tier)) throw new Error(`unknown tier '${tier}'`)
   const { spec, dir, file } = loaded
+  const V = variant ? spec.variants?.[variant] : null
+  if (variant && !V) throw new Error(`unknown variant '${variant}' (story variants: ${Object.keys(spec.variants ?? {}).join(', ') || 'none'})`)
   const ext = tier === 'external'
   const rules = ext ? entityRules(spec.entities) : []
   const T = (s, where) => (typeof s === 'string' ? applyEntities(fillPlaceholders(s, spec, tier, where), rules) : s)
@@ -253,17 +302,25 @@ export function viewFor(loaded, tier) {
   const fmt = spec.formats ?? {}
   const P = fmt.video?.presenter
   const presenter = P && MD[P.media] ? { media: MD[P.media], name: ext ? null : P.name ?? null, role: T(P.role ?? '', 'formats.video.presenter.role') || null } : null
+  const heroIds = V?.lead_metrics ?? s.results.hero_metrics
+  const vw = variant ? `variants.${variant}` : null
+  // Internal outputs are drafts until the engagement owner approves the story's facts (Gate A); external outputs until
+  // the external approver signs off as well (Gate C).
+  const baseline = baselineState(spec)
   return {
     tier,
-    draft: ext && spec.approvals?.status !== 'approved',
-    marker: ext && spec.approvals?.status !== 'approved' ? LABELS.draftExternal : null,
+    variant: variant ?? null,
+    audience: V?.audience ?? null,
+    baseline,
+    draft: ext ? spec.approvals?.status !== 'approved' : baseline !== 'approved',
+    marker: ext ? (spec.approvals?.status !== 'approved' ? LABELS.draftExternal : null) : baseline !== 'approved' ? LABELS.draftOwner : null,
     storyFile: file,
     storyDir: dir,
     slug: spec.meta.slug,
     label: T(spec.meta.label ?? LABELS.successStory, 'meta.label'),
     title: T(spec.meta.title, 'meta.title'),
-    headline: T(spec.meta.headline, 'meta.headline'),
-    summary: T(spec.meta.summary, 'meta.summary'),
+    headline: T(V?.headline ?? spec.meta.headline, V?.headline ? `${vw}.headline` : 'meta.headline'),
+    summary: T(V?.summary ?? spec.meta.summary, V?.summary ? `${vw}.summary` : 'meta.summary'),
     team: T(spec.meta.team, 'meta.team'),
     period: spec.meta.period ?? null,
     challenge: { ...section(s.challenge, LABELS.challenge), summary: TA(s.challenge.summary, 'story.challenge.summary'), points: TA(s.challenge.points, 'story.challenge.points'), screenPoints: TS(s.challenge.points, 'story.challenge.points'), metrics: referenced(s.challenge.summary, s.challenge.points) },
@@ -277,14 +334,14 @@ export function viewFor(loaded, tier) {
     results: {
       ...section(s.results, LABELS.results),
       summary: TA(s.results.summary, 'story.results.summary'),
-      hero: s.results.hero_metrics.map((id) => M[id]).filter(Boolean),
-      heroDropped: s.results.hero_metrics.filter((id) => !M[id]),
+      hero: heroIds.map((id) => M[id]).filter(Boolean),
+      heroDropped: heroIds.filter((id) => !M[id]),
       accomplished: TA(s.results.accomplished, 'story.results.accomplished'),
       screenAccomplished: TS(s.results.accomplished, 'story.results.accomplished'),
       changePoints: TA(s.results.change_points, 'story.results.change_points'),
     },
     powerOfCi: s.power_of_ci ? { heading: T(s.power_of_ci.heading ?? LABELS.powerOfCi, 'power'), items: s.power_of_ci.items.map((p, i) => ({ lead: T(p.lead, `power[${i}]`), text: T(p.text, `power[${i}]`), screen: T(p.screen ?? '', `power[${i}].screen`) || null, pillar: pillarInfo(p.pillar) })) } : null,
-    lesson: T1(s.lesson, 'story.lesson'),
+    lesson: T1(V?.lesson ?? s.lesson, V?.lesson ? `${vw}.lesson` : 'story.lesson'),
     next: T(s.next ?? '', 'story.next') || null,
     quotes: { opening, closing, all: quotes },
     audiences,
@@ -304,7 +361,7 @@ export function viewFor(loaded, tier) {
     formats: {
       // hook and presenter are resolved for the tier here; renderers never read them from the raw spec. Speed is left
       // unset unless the story sets it, so the pace profile's narration speed applies (video/script.mjs PACES).
-      video: { cut: 'exec-2min', voice: 'af_heart', pronunciations: {}, clips: [], ...(fmt.video ?? {}), script: (fmt.video?.script ?? []).map((sc, i) => ({ ...sc, lines: TA(sc.lines, `formats.video.script[${i}]`) })), hook: T1(fmt.video?.hook, 'formats.video.hook'), presenter,
+      video: { cut: 'exec-2min', voice: 'af_heart', pronunciations: {}, clips: [], ...(fmt.video ?? {}), script: (fmt.video?.script ?? []).map((sc, i) => ({ ...sc, lines: TA(sc.lines, `formats.video.script[${i}]`) })), hook: T1(V?.hook ?? fmt.video?.hook, V?.hook ? `${vw}.hook` : 'formats.video.hook'), presenter,
         artifacts: (fmt.video?.artifacts ?? []).filter((x) => MD[x.media]).map((x) => ({ media: MD[x.media], scene: x.scene })) },
       // The single-slide case study did not land with audiences (team review, December 2026), so it is internal-only
       // unless the story opts in with case_slide: true.

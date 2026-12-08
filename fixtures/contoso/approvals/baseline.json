@@ -1,0 +1,175 @@
+{
+  "approved_by": "Megan Bowen",
+  "approved_on": "2026-11-30",
+  "fingerprint": "bf66942cab152d65",
+  "facts": {
+    "allowed_numbers": [],
+    "artifacts": [
+      {
+        "id": "flow-chart",
+        "kind": "screenshot",
+        "path": "media/onboarding-flow.png",
+        "slide": null,
+        "source": {
+          "locator": "slide 5",
+          "ref": "src-readout"
+        }
+      }
+    ],
+    "metrics": [
+      {
+        "after": {
+          "display": "8 days",
+          "value": 8
+        },
+        "as_of": "2026-09",
+        "baseline": {
+          "display": "25 days",
+          "value": 25
+        },
+        "confidence": "verified",
+        "direction": "change",
+        "display": "68%",
+        "id": "onboarding-cycle",
+        "kind": "percent",
+        "label": "reduction in partner onboarding cycle time",
+        "scope": "Partners onboarded April to September 2026",
+        "source": {
+          "locator": "slide 6",
+          "ref": "src-readout"
+        },
+        "sustained": {
+          "since": "2026-05",
+          "source": {
+            "locator": "Cycle time trend, May to September 2026",
+            "ref": "src-dashboard"
+          },
+          "through": "2026-09"
+        },
+        "value": 68
+      },
+      {
+        "confidence": "verified",
+        "display": "25 days",
+        "id": "baseline-days",
+        "kind": "duration",
+        "label": "average time to onboard a partner before the kaizen",
+        "source": {
+          "locator": "slide 3",
+          "ref": "src-readout"
+        },
+        "value": 25
+      },
+      {
+        "confidence": "verified",
+        "display": "3",
+        "id": "handoffs-removed",
+        "kind": "count",
+        "label": "handoffs removed from the onboarding flow",
+        "source": {
+          "locator": "slide 7",
+          "ref": "src-readout"
+        },
+        "sustained": {
+          "since": "2026-05",
+          "through": "2026-09"
+        },
+        "value": 3
+      },
+      {
+        "as_of": "2026-09",
+        "confidence": "reported",
+        "display": "4x",
+        "id": "partners-per-month",
+        "kind": "multiplier",
+        "label": "more partners onboarded per month",
+        "source": {
+          "locator": "Monthly view, September 2026",
+          "ref": "src-dashboard"
+        },
+        "sustained": {
+          "since": "2026-06"
+        },
+        "value": 4
+      },
+      {
+        "confidence": "reported",
+        "display": "2x",
+        "id": "partner-volume",
+        "kind": "multiplier",
+        "label": "partner growth planned for next year",
+        "source": {
+          "locator": "slide 2",
+          "ref": "src-readout"
+        },
+        "value": 2
+      },
+      {
+        "confidence": "estimate",
+        "display": "$1.2M",
+        "id": "cost-savings",
+        "is_cost": true,
+        "kind": "currency",
+        "label": "annual effort savings identified",
+        "source": {
+          "locator": "slide 9",
+          "ref": "src-readout"
+        },
+        "value": 1.2
+      }
+    ],
+    "quotes": [
+      {
+        "id": "q-adele",
+        "source": {
+          "locator": "00:04:12",
+          "ref": "src-interview"
+        },
+        "speaker": {
+          "name": "Adele Vance",
+          "org": "Contoso",
+          "role": "General Manager, Partner Operations"
+        },
+        "text": "We stopped asking partners for the same document four times. The kaizen gave us one owner and one intake, and partners noticed within weeks."
+      },
+      {
+        "id": "q-lee",
+        "source": {
+          "locator": "00:09:40",
+          "ref": "src-interview"
+        },
+        "speaker": {
+          "name": "Lee Gu",
+          "role": "Onboarding program manager"
+        },
+        "text": "The agent does the checking we used to do by hand, so my team spends its time helping partners instead."
+      }
+    ],
+    "sources": [
+      {
+        "date": "2026-09-18",
+        "id": "src-readout",
+        "kind": "deck",
+        "path": "sources/lighthouse-readout.pptx",
+        "title": "Lighthouse kaizen report-out",
+        "url": null
+      },
+      {
+        "date": "2026-10-02",
+        "id": "src-interview",
+        "kind": "interview",
+        "path": null,
+        "title": "Story interview with Adele Vance and Lee Gu",
+        "url": null
+      },
+      {
+        "date": null,
+        "id": "src-dashboard",
+        "kind": "dashboard",
+        "path": null,
+        "title": "Partner onboarding dashboard",
+        "url": null
+      }
+    ]
+  }
+}

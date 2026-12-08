@@ -17,7 +17,12 @@ meta:
     - { name: "TODO: practitioner name", role: "TODO: role" }
   period: { start: 2026-01, end: 2026-06 }
   status: draft
-  owner: "TODO: who maintains this spec"
+  owner: "TODO: who maintains this spec (runs CI Story Studio for it)"
+  # The engagement as named in the CI Event Repository: one story per engagement (other audiences get variants).
+  engagement: "TODO: engagement name"
+  # The person who led the engagement. Gate A is their approval of the facts: node src/cli.mjs baseline "<this file>"
+  # writes the packet for them, and approve-baseline records their answer. Nobody approves on their behalf.
+  engagement_owner: { name: "TODO: engagement owner name", role: "TODO: role" }
 
 audiences:
   ebc: { angle: "TODO: what this means for a Chief AI Officer at a customer", ask: "TODO: question to open the conversation" }
@@ -72,20 +77,32 @@ metrics:
     kind: percent
     source: { ref: src-main, locator: "TODO: slide, page or timestamp" }
     confidence: reported
+    # Results only: evidence that the result held. A story waits until its hero results have held 90 days; external
+    # stories need it. through defaults to as_of (the latest measurement). Dates are YYYY-MM or YYYY-MM-DD.
+    # sustained: { since: 2026-03, through: 2026-09, source: { ref: src-main, locator: "trend chart" } }
     external: { allowed: false, fallback: "TODO: words used externally instead" }
 
 quotes: []
 
 entities:
   - { match: "TODO: practitioner name", kind: person, external: "TODO: role-only wording" }
+  - { match: "TODO: engagement owner name", kind: person, external: "TODO: role-only wording" }
 
 sources:
   - { id: src-main, kind: deck, title: "TODO: source title", path: "TODO: path or URL", sensitivity: unknown }
+
+# Audience variants: this story reframed for one audience (headline, summary, hook, lesson, which approved metrics
+# lead, the audience angle). A variant cannot add figures, quotes or artifacts, so it needs no new Gate A.
+# Build one with: node src/cli.mjs build "<this file>" --variant frontier
+# variants:
+#   frontier: { audience: frontier, headline: "<result-first headline for this audience>", lead_metrics: [metric-id] }
 
 formats:
   # hook: an opening question or surprising fact, spoken in the first seconds (generated when omitted).
   # artifacts: real slides or screenshots shown in a scene, e.g. [{ media: slide-journey, scene: before }], where the
   #   media item is { id: slide-journey, kind: slide, path: "<deck>.pptx", slide: 8, caption: "...", tiers: [internal] }.
+  #   An artifact must trace to a source: a slide from a deck listed in sources, or source: { ref, locator }.
+  # pace: measured (default) or punchy (the explainer pace, for a short social or mobile cut).
   # presenter: { media: <video-clip id>, name: "<person, in entities>", role: "<role shown externally>" } for a
   #   human-led video; write the take with: node src/cli.mjs camera-script "<this file>"
   video: { voice: af_heart }
@@ -93,4 +110,5 @@ formats:
   email: { variants: [cvp-fyi, ebc-followup] }
 
 approvals:
+  # baseline: recorded by approve-baseline when the engagement owner approves the facts (Gate A).
   status: not-requested

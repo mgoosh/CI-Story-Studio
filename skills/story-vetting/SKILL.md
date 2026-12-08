@@ -17,7 +17,12 @@ on has legs and needs the approver's sign-off first.
 
 ## Gates
 
-- **Gate A** (story.yaml): `lint` has no errors and the user approved the story. Nothing is built before it.
+- **Gate A** (story.yaml, the facts): `lint` has no errors, and the engagement owner (`meta.engagement_owner`, the
+  person who led the engagement) approved the facts: the `baseline` packet, then `approve-baseline --by "<owner>"`,
+  which records `approvals.baseline` with a fingerprint of every figure, number, quote, artifact and source. Until
+  then every internal output is marked "DRAFT, pending owner approval"; after it, a changed fact is an error until the
+  owner approves the change. Nobody approves on the owner's behalf. An external story also needs hero results that
+  held 90 days or more (`sustained`), and every artifact must trace to a source. See the story-intake skill.
 - **Gate B** (every build): the build writes `vetting-report.txt` next to the outputs. Errors block delivery:
   - forbidden characters (em dash, en dash, arrows) in any rendered string;
   - an untraced number (a figure that is not in the tier's metrics or `allowed_numbers`);
@@ -37,9 +42,11 @@ on has legs and needs the approver's sign-off first.
 
 ## Recording approval
 
-When the approver signs off, update story.yaml: per metric `external.approved_by` and `external.approved_on`; quote
-consent to `granted`; `approvals.status: approved` with `approved_on`. Then rebuild the external tier with a new version
-(`--tier external --version vN+1`); the draft marker disappears only then.
+Gate A comes first: external approval needs the engagement owner's current approval of the facts (Gate A errors
+otherwise). When the external approver signs off, update story.yaml: per metric `external.approved_by` and
+`external.approved_on`; quote consent to `granted`; `approvals.status: approved` with `approved_on`. Then rebuild the
+external tier with a new version (`--tier external --version vN+1`); the draft marker disappears only then. External
+approval covers the approved story and its variants: a variant only reframes the same facts.
 
 ## Metadata and labels
 

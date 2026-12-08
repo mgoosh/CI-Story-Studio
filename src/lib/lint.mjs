@@ -1,10 +1,12 @@
 // Gate A checks: what must be fixed in story.yaml before any format is generated, plus warnings worth a look.
-import { existsSync } from 'node:fs'
-import { PLACEHOLDER_RE, mediaBlock, strings, validateSpec, viewFor } from './spec.mjs'
+// An error with `tier: 'external'` blocks external builds only.
+import { existsSync, readFileSync } from 'node:fs'
+import { isAbsolute, join, resolve } from 'node:path'
+import { ARTIFACT_KINDS, PLACEHOLDER_RE, baselineFacts, baselineState, factChanges, mediaBlock, strings, validateSpec, viewFor } from './spec.mjs'
 import { entityHits, entityRules, forbiddenChars, numberTokens } from './text.mjs'
 
 // Fields whose strings are shown to an audience (numbers there must trace to a metric or allowed_numbers).
-const NARRATIVE = /^(meta\.(title|headline|summary)|story\.|audiences\.|quotes\[\d+\]\.text|formats\.video\.(script|hook|presenter\.role)|formats\.one_pager\.accent_heading)/
+const NARRATIVE = /^(meta\.(title|headline|summary)|story\.|audiences\.|quotes\[\d+\]\.text|formats\.video\.(script|hook|presenter\.role)|formats\.one_pager\.accent_heading|variants\.[^.]+\.(headline|summary|hook|lesson))/
 // Words the video may show at once (one idea per screen); longer on-screen text needs a `screen:` short form.
 export const SCREEN_WORDS = 14
 /** Words on screen, as Gate A and the video planner both count them. */
@@ -33,6 +35,44 @@ const CI_TAKES_CREDIT = /\b(?:the CI team|CI practitioners|CI)\s+(?:then\s+|also
 /** Same-tier number check: numbers in text that are not in the allowed set. */
 function untraced(text, allowed) {
   return numberTokens(text.replace(PLACEHOLDER_RE, '')).filter((t) => !allowed.has(t.norm)).map((t) => t.raw)
+}
+
+// A Customer Zero story shows results that lasted, not just a completed event: a hero result should have held this long.
+export const SUSTAIN_DAYS = 90
+const DAY = 86400000
+/** "2026-06" or "2026-06-15" as a UTC time, or null. */
+export function dateOf(s) {
+  const m = String(s ?? '').match(/^(\d{4})-(\d{2})(?:-(\d{2}))?$/)
+  return m ? Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3] ?? 1)) : null
+}
+/**
+ * Whether a result has shown it held: { ok, days, plan, why }. A target is a plan, not a result; otherwise the result
+ * needs `sustained.since` and a later measurement (`sustained.through`, else the metric's as_of) at least
+ * SUSTAIN_DAYS apart.
+ */
+export function heldFor(m) {
+  if (m.direction === 'target') return { ok: false, plan: true, days: null, why: 'is a target, not a result' }
+  const since = dateOf(m.sustained?.since)
+  const through = dateOf(m.sustained?.through ?? m.as_of)
+  if (since == null) return { ok: false, days: null, why: 'has no evidence that it held: add sustained: { since, through, source }' }
+  if (through == null) return { ok: false, days: null, why: `has held since ${m.sustained.since}, but no later measurement: add sustained.through` }
+  const days = Math.round((through - since) / DAY)
+  return days >= SUSTAIN_DAYS ? { ok: true, days } : { ok: false, days, why: `has held ${days} days (${m.sustained.since} to ${m.sustained.through ?? m.as_of}); results need ${SUSTAIN_DAYS}` }
+}
+/** Story readiness from its hero results: 'ready', 'too-early' (a result has not shown it held) or 'plan' (a target leads). */
+export function readiness(spec) {
+  const M = Object.fromEntries((spec.metrics ?? []).map((m) => [m.id, m]))
+  const ids = [...new Set([...(spec.story?.results?.hero_metrics ?? []), ...Object.values(spec.variants ?? {}).flatMap((v) => v.lead_metrics ?? [])])]
+  const checks = ids.map((id) => M[id]).filter((m) => m && m.direction !== 'baseline').map((m) => ({ id: m.id, ...heldFor(m) }))
+  const status = checks.some((c) => c.plan) ? 'plan' : checks.every((c) => c.ok) ? 'ready' : 'too-early'
+  return { status, checks }
+}
+
+const normPath = (dir, p) => resolve(isAbsolute(p) ? p : join(dir, p)).toLowerCase()
+/** The previous baseline approval's snapshot (approvals/baseline.json next to the story), or null. */
+export function baselineSnapshot(loaded) {
+  const file = join(loaded.dir, 'approvals', 'baseline.json')
+  try { return existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : null } catch { return null }
 }
 
 export function lintStory(loaded) {
@@ -87,7 +127,7 @@ export function lintStory(loaded) {
 
   // Every named person must be in the genericization map, or the external tier could leak the name.
   const covered = new Set(rules.filter((r) => r.kind === 'person').map((r) => r.match.toLowerCase()))
-  const people = [...(spec.meta.ci_practitioners ?? []), spec.meta.sponsor, ...(spec.quotes ?? []).map((q) => q.speaker), ...(spec.contacts ?? []), spec.approvals?.external_approver, spec.formats?.video?.presenter].filter(Boolean)
+  const people = [...(spec.meta.ci_practitioners ?? []), spec.meta.sponsor, spec.meta.engagement_owner, ...(spec.quotes ?? []).map((q) => q.speaker), ...(spec.contacts ?? []), spec.approvals?.external_approver, spec.formats?.video?.presenter].filter(Boolean)
   for (const p of people) if (p.name && !covered.has(p.name.toLowerCase())) errors.push({ path: 'entities', message: `person '${p.name}' is not in entities (kind: person); add it with its external wording` })
 
   // Name-like phrases in narrative text that nothing covers (heuristic, warning only).
@@ -123,6 +163,16 @@ export function lintStory(loaded) {
   if (unapproved.length) info.push({ path: 'metrics', message: `external use not yet approved for ${unapproved.join(', ')} (external outputs stay draft-marked)` })
   if (views.external.results.hero.length < 2) warnings.push({ path: 'story.results', message: `external tier has ${views.external.results.hero.length} hero metric(s); the CI format expects 2-3` })
   if (views.internal.results.hero.length < 2) warnings.push({ path: 'story.results', message: 'the CI format expects 2-3 hero metrics' })
+
+  // Results that held (sprint review, December 2026): a story waits until its results have shown they last. Internally
+  // that is a warning; an external story cannot lead with a result that has not held or with a target.
+  const SM = Object.fromEntries(spec.metrics.map((m) => [m.id, m]))
+  for (const c of readiness(spec).checks) {
+    if (c.ok) continue
+    const m = SM[c.id]
+    warnings.push({ path: `metrics.${c.id}`, message: `hero result ${c.why}` })
+    if (m.external.allowed && !m.is_cost) errors.push({ path: `metrics.${c.id}`, tier: 'external', message: `an external story leads only with results that held ${SUSTAIN_DAYS} days or more: this one ${c.why}` })
+  }
 
   // Story completeness against the CI-format beats.
   const beats = { before: spec.story.before, unlocks: spec.story.unlocks, power_of_ci: spec.story.power_of_ci, change_points: spec.story.results.change_points, opening_quote: views.internal.quotes.opening }
@@ -164,14 +214,60 @@ export function lintStory(loaded) {
   if (P && !views.external.presenter && (spec.media ?? []).some((m) => m.id === P.media)) info.push({ path: 'formats.video.presenter', message: "the presenter's take is not cleared for external use: the external video is narrated" })
   if (spec.approvals?.status !== 'approved') info.push({ path: 'approvals', message: `external approver ${spec.approvals?.external_approver?.name ?? 'TBD'}: external outputs are marked "${views.external.marker}"` })
 
+  // Artifacts show the work, so each one traces to a source: a slide from a source deck, or a `source` reference.
+  const sourcePaths = new Set(spec.sources.filter((x) => x.path).map((x) => normPath(loaded.dir, x.path)))
+  for (const m of spec.media ?? []) {
+    if (!ARTIFACT_KINDS.includes(m.kind) || m.source?.ref || sourcePaths.has(normPath(loaded.dir, m.path))) continue
+    errors.push({ path: `media.${m.id}`, message: 'artifact does not trace to a source: add source: { ref: <sources id>, locator } (what a story shows as the work must come from the work, never be made up)' })
+  }
+
+  // Gate A is the engagement owner's approval of the facts (sprint review, December 2026: the person who led the work
+  // validates the story, and nobody approves on their behalf). The approval locks the facts with a fingerprint.
+  const owner = spec.meta.engagement_owner?.name ?? null
+  const B = spec.approvals?.baseline
+  const state = baselineState(spec)
+  if (!owner) warnings.push({ path: 'meta.engagement_owner', message: 'no engagement owner: name the person who led the engagement; Gate A is their approval of the facts' })
+  if (B && owner && B.approved_by.trim().toLowerCase() !== owner.trim().toLowerCase()) errors.push({ path: 'approvals.baseline', message: `approved by ${B.approved_by}, but the engagement owner is ${owner}: Gate A is the engagement owner's approval` })
+  if (state === 'pending') warnings.push({ path: 'approvals.baseline', message: `${owner ?? 'the engagement owner'} has not approved the story's facts yet, so outputs are marked "${views.internal.marker}": send the Gate A packet (baseline command), then record the approval (approve-baseline)` })
+  if (state === 'changed') {
+    const snap = baselineSnapshot(loaded)
+    const changes = snap?.fingerprint === B.fingerprint ? factChanges(snap.facts, baselineFacts(spec)) : []
+    errors.push({ path: 'approvals.baseline', message: `facts changed since ${B.approved_by} approved them on ${B.approved_on}${changes.length ? ` (${changes.join('; ')})` : ''}: get ${owner ?? B.approved_by}'s approval for the change (baseline command), then record it with approve-baseline, or undo the change` })
+  }
+  if (spec.approvals?.status === 'approved' && state !== 'approved') errors.push({ path: 'approvals.status', message: "external approval needs the engagement owner's current approval of the facts first (Gate A before Gate C)" })
+
+  // Variants reframe the approved story for an audience. They cannot add facts, and their text is checked like the
+  // rest (numbers traced, names genericized externally, rendered lengths), so they need no new Gate A.
+  for (const name of Object.keys(spec.variants ?? {})) {
+    const V = spec.variants[name]
+    if (V.audience && !spec.audiences?.[V.audience]) warnings.push({ path: `variants.${name}.audience`, message: `no ${V.audience} audience angle in audiences` })
+    for (const tier of ['internal', 'external']) {
+      let v
+      try { v = viewFor(loaded, tier, { variant: name }) } catch (e) { errors.push({ path: `variants.${name}`, message: e.message }); break }
+      for (const id of V.lead_metrics ?? []) if (!v.metrics.some((m) => m.id === id)) warnings.push({ path: `variants.${name}.lead_metrics`, message: `${id} is not available in the ${tier} tier, so the ${tier} ${name} variant leads without it` })
+      for (const [field, max] of [['headline', 55], ['summary', 160]]) if (v[field].length > max) errors.push({ path: `variants.${name}.${field}`, message: `${tier} ${field} is ${v[field].length} characters once rendered (max ${max}): "${v[field]}"` })
+      if (v.lesson && v.lesson.length > 160) errors.push({ path: `variants.${name}.lesson`, message: `${tier} lesson is ${v.lesson.length} characters once rendered (max 160): "${v.lesson}"` })
+      if (tier !== 'external') continue
+      for (const { path, value } of strings({ headline: v.headline, summary: v.summary, lesson: v.lesson, hook: v.formats.video.hook })) {
+        const bad = untraced(value, v.allowedNumbers)
+        if (bad.length) errors.push({ path: `external:variants.${name}.${path}`, message: `number(s) ${bad.join(', ')} are not approved for external use` })
+        const hits = entityHits(value, rules)
+        if (hits.length) errors.push({ path: `external:variants.${name}.${path}`, message: `still names ${hits.join(', ')} after genericization` })
+      }
+    }
+  }
+
   return { errors, warnings, info, views }
 }
+
+/** Gate A errors that block building a tier: every error not scoped to another tier. */
+export const blockingErrors = (result, tier) => result.errors.filter((e) => !e.tier || e.tier === tier)
 
 /** Human-readable Gate A report. */
 export function formatLint(result, title = 'Gate A') {
   const out = [`${title}: ${result.errors.length} error(s), ${result.warnings.length} warning(s), ${result.info.length} note(s)`]
   for (const [label, list] of [['ERROR', result.errors], ['WARN', result.warnings], ['NOTE', result.info]]) {
-    for (const x of list) out.push(`  ${label.padEnd(5)} ${x.path}: ${x.message}`)
+    for (const x of list) out.push(`  ${label.padEnd(5)} ${x.tier ? `[${x.tier} only] ` : ''}${x.path}: ${x.message}`)
   }
   return out.join('\n')
 }

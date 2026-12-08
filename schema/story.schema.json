@@ -28,7 +28,9 @@
           "properties": { "start": { "$ref": "#/$defs/yearMonth" }, "end": { "$ref": "#/$defs/yearMonth" } }
         },
         "status": { "enum": ["draft", "gate-a-approved", "internal-ready", "external-approved", "retired"] },
-        "owner": { "type": "string" },
+        "owner": { "type": "string", "description": "Who maintains this spec (runs CI Story Studio for it). Not the approver: see engagement_owner." },
+        "engagement_owner": { "allOf": [{ "$ref": "#/$defs/person" }], "description": "The person who led the engagement. Gate A is their approval of the story's facts (approvals.baseline); nobody approves on their behalf." },
+        "engagement": { "type": "string", "description": "The engagement this story tells, as named in the CI Event Repository. One story per engagement: tell it to another audience with a variant." },
         "updated": { "type": "string", "format": "date" },
         "tags": { "type": "array", "items": { "type": "string" } }
       }
@@ -156,6 +158,16 @@
           "scope": { "type": "string", "maxLength": 140 },
           "source": { "$ref": "#/$defs/sourceRef" },
           "confidence": { "enum": ["verified", "reported", "estimate"] },
+          "sustained": {
+            "type": "object", "required": ["since"], "additionalProperties": false,
+            "description": "Evidence that a result held: it has been at this level since `since`, measured again at `through` (default: as_of). Gate A wants 90 days for a hero result; external stories need it.",
+            "properties": {
+              "since": { "$ref": "#/$defs/isoDate" },
+              "through": { "$ref": "#/$defs/isoDate" },
+              "source": { "$ref": "#/$defs/sourceRef" },
+              "note": { "type": "string" }
+            }
+          },
           "is_cost": { "type": "boolean", "default": false },
           "external": {
             "type": "object", "required": ["allowed"], "additionalProperties": false,
@@ -220,6 +232,7 @@
           "slide": { "type": "integer", "minimum": 1, "description": "For kind slide: the slide number in the deck, exported to an image through PowerPoint." },
           "caption": { "type": "string" },
           "alt": { "type": "string" },
+          "source": { "allOf": [{ "$ref": "#/$defs/sourceRef" }], "description": "Where an artifact (slide, screenshot, image) comes from. A slide whose deck is a source traces without it; every other artifact needs it, so nothing shown as the work is made up." },
           "tiers": { "type": "array", "minItems": 1, "items": { "enum": ["internal", "external"] } },
           "consent": { "enum": ["granted", "pending", "declined", "not-needed"], "description": "External use: a person's photo, video-clip or audio needs granted; other media needs granted or not-needed. Declined media appears in no output." },
           "clip": {
@@ -268,6 +281,24 @@
         "properties": {
           "name": { "type": "string" }, "role": { "type": "string" }, "email": { "type": "string" },
           "tiers": { "type": "array", "items": { "enum": ["internal", "external"] } }
+        }
+      }
+    },
+    "variants": {
+      "type": "object",
+      "description": "Audience variants: the approved story reframed for one audience. A variant changes framing only (headline, summary, hook, lesson, which approved metrics lead, the audience angle); it cannot add figures, quotes or artifacts, so anyone can make one without a new Gate A. Build with --variant <name>.",
+      "propertyNames": { "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$" },
+      "additionalProperties": {
+        "type": "object", "additionalProperties": false,
+        "properties": {
+          "audience": { "enum": ["ebc", "frontier", "cvp"], "description": "Audience angle used where a format has one." },
+          "headline": { "type": "string", "minLength": 8, "maxLength": 120 },
+          "summary": { "type": "string", "minLength": 20, "maxLength": 180 },
+          "hook": { "oneOf": [{ "$ref": "#/$defs/tierText" }, { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/tierText" } }] },
+          "lesson": { "$ref": "#/$defs/tierText" },
+          "lead_metrics": { "type": "array", "minItems": 1, "maxItems": 3, "uniqueItems": true, "items": { "type": "string" }, "description": "Metric ids to lead with, in order." },
+          "requested_by": { "type": "string" },
+          "note": { "type": "string" }
         }
       }
     },
@@ -353,6 +384,16 @@
     "approvals": {
       "type": "object", "additionalProperties": false,
       "properties": {
+        "baseline": {
+          "type": "object", "required": ["approved_by", "approved_on", "fingerprint"], "additionalProperties": false,
+          "description": "Gate A: the engagement owner approved the story's facts (figures, quotes, other numbers, artifacts, sources). Recorded with `approve-baseline`; the fingerprint locks those facts, so changing one needs the owner's approval again.",
+          "properties": {
+            "approved_by": { "type": "string" },
+            "approved_on": { "type": "string", "format": "date" },
+            "fingerprint": { "type": "string", "pattern": "^[0-9a-f]{16}$" },
+            "notes": { "type": "string" }
+          }
+        },
         "external_approver": { "$ref": "#/$defs/person" },
         "status": { "enum": ["not-requested", "requested", "approved", "rejected"] },
         "requested_on": { "type": "string" },
@@ -364,6 +405,7 @@
   "$defs": {
     "id": { "type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$" },
     "yearMonth": { "type": "string", "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$" },
+    "isoDate": { "type": "string", "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])(-(0[1-9]|[12][0-9]|3[01]))?$", "description": "YYYY-MM or YYYY-MM-DD." },
     "person": {
       "type": "object", "required": ["name"], "additionalProperties": false,
       "properties": { "name": { "type": "string" }, "role": { "type": "string" }, "org": { "type": "string" } }
