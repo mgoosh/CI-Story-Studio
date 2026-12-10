@@ -123,6 +123,8 @@ const children = [
   para('The agent checks for updates when a chat starts and tells you when one is waiting. To update, pick CI Story Studio in the agent picker and ask:'),
   prompt('Update CI Story Studio.'),
   para('It pulls the latest version, installs the agent again and tells you to open a new chat when the agent itself changed. If you or the agent ever changed the tools on your laptop, those edits are saved, not lost, but stories should never need them: what a story needs goes in its story.yaml.'),
+  para('Installed before December 10, 2026, so there is no update.ps1 in C:\\tools\\ci-story-studio yet? The first time, paste this instead:'),
+  prompt('Update CI Story Studio: in C:\\tools\\ci-story-studio run git fetch origin, then git checkout origin/main -- update.ps1, then powershell -NoProfile -ExecutionPolicy Bypass -File update.ps1. Tell me what it saved and what changed.'),
 
   eyebrow('03 \u00B7 Your first story'),
   h1('Six steps, about an hour of your time.'),
@@ -193,7 +195,7 @@ const children = [
     ['Gate A asks for a quote\'s purpose.', 'Tell the agent what each quote does. Quotes about what changed or what was learned appear; the problem or thanks stay as context.'],
     ['"formats.one_pager.quote is not a story setting".', 'An older local change. Ask the agent to fix story.yaml: quote purposes now keep a quote out of every format.'],
     ['The case slide was skipped.', 'PPTX Builder is not installed. Ask Meelad Nikpourian for access; everything else still builds.'],
-    ['The agent does not behave as described here.', 'Ask the agent to update CI Story Studio, then open a new chat.'],
+    ['The agent does not behave as described here.', 'Ask the agent to update CI Story Studio, then open a new chat. Installed before December 10, 2026: use the first-time update in Keep it up to date.'],
     ['A slide export or PowerPoint step fails.', 'PowerPoint runs one automated job at a time. Close other PowerPoint automation and ask the agent to try again.'],
     ['A labeled (encrypted) source cannot be read.', 'Open the file once in Office with your account, then ask the agent to read it again.'],
     ['The case slide shows no picture.', 'The picture is internal only, or there is no room for it. Ask the agent to choose the artifact for the slide.'],

@@ -53,6 +53,16 @@ and says when to open a new chat. Local edits to the toolchain are saved as a pa
 stashed, and local commits are kept on a `local/<date>` branch, so nothing is lost. `update.ps1 -Check` only reports
 whether an update is waiting; the agent runs it at the start of a session.
 
+An install with no `update.ps1` yet (from before December 10, 2026) cannot update itself, and a plain `git pull` can
+fail on its local changes. Update it once with:
+
+```powershell
+cd C:\tools\ci-story-studio
+git fetch origin
+git checkout origin/main -- update.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File update.ps1
+```
+
 ## Workflow
 
 ```powershell
