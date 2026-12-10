@@ -25,6 +25,10 @@ Scratch text goes to `C:\tools\ci-story-studio\work\<slug>\`, never OneDrive.
   numbers with dates and the source title for each, and whether each is a plan or a measured result. Save long answers
   under `work\<slug>\sources\` (they arrive as one JSON line; parse it first).
 - Treat Work IQ answers as leads: record the underlying document as the source, not Work IQ itself.
+- Weigh sources by what they prove, not by how many there are (December 2026: a folder full of kaizen material made
+  the Power Harvesting video retell the event). Charters, agendas, kickoff decks and wall photos explain the event;
+  the story is what changed and what it achieved, so look for results in close-out decks, bowlers, monthly or
+  sustainment reviews and the owner's updates, and give the event one sentence.
 
 ## 3. Write story.yaml
 
@@ -46,7 +50,34 @@ Scratch text goes to `C:\tools\ci-story-studio\work\<slug>\`, never OneDrive.
   wording. Write narrative so replacements read naturally ("the onboarding redesign", "a Customer Zero program lead").
 - Quotes: verbatim from the source, punctuation tidied (no em dashes). Record `consent` (internal and external) and set
   `edited: true` if wording was tightened. Never quote jokes about religion, politics or named executives' mistakes.
+- What a quote is for (December 2026 feedback from the CI team: "the quote always needs to be about the learning or
+  the process improvement, the change"): set `purpose` on every quote.
+  - `impact`: what changed or what it meant ("We stopped asking partners for the same document four times").
+  - `learning`: an insight another team can use ("Throwing AI on top of a legacy process won't get you the value").
+  - `problem`: the pain before, or a question that framed it ("Why do we wait for a region to get escalated?").
+  - `praise`: thanks or recognition ("Great job, team", "The v-team did all the hard work").
+  Only impact and learning quotes appear, in every format; problem and praise quotes stay in the spec as context. A
+  question is a problem quote, not a testimonial. If no quote says what changed, look before giving up: sponsor and
+  stakeholder replies to the close-out or results email, monthly or sustainment review notes, Teams or Viva posts
+  after the results landed, the practitioner interview ("In their words" questions in the interview guide). Ask Work IQ
+  for exact words, for example: "Find statements from <sponsor or team> after <month year> about what changed or what
+  the <engagement> achieved (not thanks or praise). Quote them word for word with the speaker, date and source."
+  If none qualifies, run without a quote: the one-pager shows the audience angle, the video and email skip it. Never
+  invent, paraphrase or stitch together a quote.
+- The approach (`story.approach.summary`): the video narrates only its first sentence, so that sentence says what the
+  team did and found ("In a kaizen CI facilitated, people from every phase mapped the response end to end and traced
+  each wait to its root cause"), not the event's date, length, headcount or agenda (Gate A warns). Put those details
+  in later sentences; the one-pager prints them all.
+- What changed (`story.changes`, for the video): two to four before and now pairs, each side 10 words or fewer
+  ("Every over-allocation waited for its own approval" and "One standing approval with clear criteria"). They come
+  from the before points and what was accomplished, so they add no new facts; numbers in them still trace. The video
+  shows them as a Before | Now board while it narrates the unlocks. Without them it pairs before points with
+  accomplishments by shared words, which finds fewer rows.
 - Hero metrics: two or three results metrics, `verified` where possible. Headline under 55 characters once rendered.
+- The answer to the hook: when the video opens on where the work started ("84 days"), write a results summary
+  sentence that says where it ended up, with both figures ("By August 2026 a hot region got harvested power in
+  {{cycle-after}} instead of {{cycle-before}}"). The video narrates it as the payoff and draws the two as a
+  comparison; the build notes and the storyboard flag a hook with no answer.
 - Results that held (sprint review, December 2026: a story shows value that lasted, not just a completed kaizen): each
   hero result gets `sustained: { since, through, source }`, when it first reached that level and the latest
   measurement that shows it still does (`through` defaults to `as_of`). Gate A warns below 90 days, and an external
@@ -67,6 +98,8 @@ Scratch text goes to `C:\tools\ci-story-studio\work\<slug>\`, never OneDrive.
 
 - `node src/cli.mjs lint <story.yaml>` until there are no errors. Review warnings with the user. Errors marked
   `[external only]` (a result that has not held yet) block only external builds.
+- `node src/cli.mjs storyboard <story.yaml> --tier both` (seconds): read what the video will say and show, and fix
+  `story.yaml` until it has no editorial flags.
 - `node src/cli.mjs view <story.yaml> --tier external` and read the external wording aloud: does it still make sense?
 - `node src/cli.mjs interview <story.yaml>` writes `interview\interview-guide.md`: the 15-minute practitioner interview
   plus the specific gaps and consents still open.

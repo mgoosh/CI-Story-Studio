@@ -23,6 +23,7 @@ for (const tier of ['internal', 'external']) {
   const m = JSON.parse(readFileSync(manifestFile, 'utf8'))
   for (const f of formats) {
     const r = m.formats[f]
+    if (r?.skipped) { console.log(`${tier}/${f}: skipped (${r.skipped})`); continue }
     if (!r || r.error) { problems.push(`${tier}/${f}: ${r?.error ?? 'not built'}`); continue }
     for (const file of r.files) {
       const p = join(dir, file.path)

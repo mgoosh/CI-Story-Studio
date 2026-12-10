@@ -20,6 +20,13 @@ const schemaCheck = ajv.compile(schema)
 export const PLACEHOLDER_RE = /\{\{\s*([a-z0-9]+(?:-[a-z0-9]+)*)\s*\}\}/g
 export const TIERS = ['internal', 'external']
 
+// What a quote does for the story (December 2026 feedback on Power Harvesting: a quote has to say what changed, what it
+// meant or what was learned; generic praise and the problem restated read as filler). Only impact and learning quotes
+// appear in any format; problem and praise quotes stay in the spec as context.
+export const QUOTE_PURPOSES = ['impact', 'learning', 'problem', 'praise']
+export const SHOWN_PURPOSES = ['impact', 'learning']
+export const quoteShown = (q) => SHOWN_PURPOSES.includes(q?.purpose)
+
 const SPEC_KEY = { deck: 'deck', onepager: 'one_pager', email: 'email', video: 'video', slide: 'slide' }
 const stable = (v) => (Array.isArray(v) ? v.map(stable) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, stable(v[k])])) : v)
 const hash16 = (v) => createHash('sha256').update(JSON.stringify(stable(v))).digest('hex').slice(0, 16)
@@ -95,12 +102,29 @@ export function strings(obj, path = '') {
   return out
 }
 
+/** Settings an earlier or locally edited toolchain wrote that the spec does not take, with what to do instead. */
+function legacyKeys(spec) {
+  const out = []
+  const op = spec?.formats?.one_pager
+  if (op && Object.hasOwn(op, 'quote')) out.push({ path: 'formats.one_pager.quote', message: "is not a story setting: remove it. To keep a quote out of every format, set that quote's purpose to problem or praise (only impact and learning quotes appear)" })
+  if (op && op.back_quote === false) out.push({ path: 'formats.one_pager.back_quote', message: 'false is not a setting (back_quote names a quote id): remove it. Quotes with purpose problem or praise never appear' })
+  return out
+}
+// Schema errors a legacyKeys message already explains.
+const legacyExplains = (e) => (e.instancePath === '/formats/one_pager' && e.params?.additionalProperty === 'quote') || e.instancePath === '/formats/one_pager/back_quote'
+
 /** Schema and cross-reference errors. Empty array means the spec is structurally sound. */
 export function validateSpec(spec) {
   const errors = []
+  const legacy = legacyKeys(spec)
   if (!schemaCheck(spec)) {
-    for (const e of schemaCheck.errors) errors.push({ path: e.instancePath || '/', message: `${e.message}${e.params?.additionalProperty ? ` (${e.params.additionalProperty})` : ''}` })
-    return errors
+    for (const e of schemaCheck.errors) {
+      if (legacy.length && legacyExplains(e)) continue
+      errors.push({ path: e.instancePath || '/', message: `${e.message}${e.params?.additionalProperty ? ` (${e.params.additionalProperty})` : ''}` })
+    }
+    // Lint stops at schema errors, so name the quote purposes it would ask for next in the same pass.
+    const purposes = legacy.length ? (spec.quotes ?? []).filter((q) => q && !q.purpose).map((q) => ({ path: `quotes.${q.id}`, message: 'no purpose: set purpose to impact, learning, problem or praise (only impact and learning quotes appear in outputs)' })) : []
+    return [...legacy, ...purposes, ...errors]
   }
   const dupes = (list, kind) => {
     const seen = new Set()
@@ -190,6 +214,8 @@ export function leakEntities(spec, tier) {
 export function mediaBlock(m, tier, quotesById) {
   if (!m.tiers.includes(tier)) return `not tagged for ${tier}`
   if (m.consent === 'declined') return 'consent declined'
+  const said = quotesById[m.clip?.quote]
+  if (said && !quoteShown(said)) return `it voices quote '${said.id}', a ${said.purpose ?? 'purpose-less'} quote (only impact and learning quotes appear)`
   if (tier !== 'external') return null
   if (LIKENESS.includes(m.kind) && m.consent !== 'granted') return `a person's ${m.kind} needs consent: granted for external use`
   if (!['granted', 'not-needed'].includes(m.consent)) return 'external use needs consent: granted or not-needed'
@@ -231,6 +257,7 @@ export function viewFor(loaded, tier, { variant = null } = {}) {
     label: T(ext ? (m.external.label ?? m.label) : m.label, `metrics.${m.id}.label`),
     value: ext ? null : m.value ?? null,
     kind: m.kind,
+    direction: m.direction ?? null,
     scope: T(m.scope ?? '', `metrics.${m.id}.scope`) || null,
     asOf: m.as_of ?? null,
     confidence: m.confidence,
@@ -238,11 +265,23 @@ export function viewFor(loaded, tier, { variant = null } = {}) {
     after: ext ? null : m.after ?? null,
     isCost: !!m.is_cost,
     sourceNote: ext ? null : [SRC[m.source.ref]?.title, m.source.locator, m.as_of && `as of ${m.as_of}`].filter(Boolean).join(', '),
+    sourceTitle: ext ? null : SRC[m.source.ref]?.title ?? null,
   })
   const metrics = spec.metrics.filter((m) => metricDisplay(m, tier) != null).map(metricView)
   const M = byId(metrics)
+  // A change metric whose before and after figures are metrics of their own (84 days and ~22 days for a 73% faster
+  // response): the video can draw them as a comparison, and a sentence that says both has stated the change. Pairs
+  // are found on the spec values but carry ids only, so they are tier-safe.
+  const unitOf = (d) => String(d ?? '').replace(/^[^\d]*[\d.,]+\s*/, '').trim().toLowerCase()
+  for (const m of spec.metrics) {
+    if (!M[m.id] || m.baseline?.value == null || m.after?.value == null) continue
+    const match = (p) => spec.metrics.find((x) => x.id !== m.id && M[x.id] && x.value === p.value && unitOf(x.display) === unitOf(p.display))
+    const before = match(m.baseline)
+    const after = match(m.after)
+    if (before && after && before.id !== after.id) M[m.id].pair = { before: before.id, after: after.id }
+  }
 
-  const quoteOk = (q) => (ext ? q.consent.external === 'granted' : q.consent.internal !== 'declined')
+  const quoteOk = (q) => quoteShown(q) && (ext ? q.consent.external === 'granted' : q.consent.internal !== 'declined')
   const quoteView = (q) => ({
     id: q.id,
     text: T(q.text, `quotes.${q.id}`),
@@ -251,6 +290,7 @@ export function viewFor(loaded, tier, { variant = null } = {}) {
     attribution: ext
       ? (q.external_attribution ?? T([q.speaker.role, q.speaker.org].filter(Boolean).join(', '), `quotes.${q.id}`)) || 'Microsoft'
       : [q.speaker.name, q.speaker.role].filter(Boolean).join(', '),
+    purpose: q.purpose,
     pending: q.consent.internal === 'pending',
     use: q.use ?? [],
   })
@@ -259,6 +299,10 @@ export function viewFor(loaded, tier, { variant = null } = {}) {
   const pick = (id, use, exclude) => (id && Q[id]) || quotes.find((q) => q.use.includes(use) && q.id !== exclude) || null
   const opening = pick(spec.story.quotes?.opening, 'opening', null)
   const closing = pick(spec.story.quotes?.closing, 'closing', opening?.id)
+  // The video carries one quote, after the results: an impact quote first, then a learning quote; among equals the
+  // opening, the closing, then any quote tagged for video.
+  const rank = (q) => (q.purpose === 'impact' ? 0 : 1)
+  const video = [opening, closing, ...quotes.filter((q) => q.use.includes('video'))].filter(Boolean).sort((a, b) => rank(a) - rank(b))[0] ?? null
 
   const SPEC_Q = byId(spec.quotes ?? [])
   const media = (spec.media ?? []).filter((m) => !mediaBlock(m, tier, SPEC_Q)).map((m) => ({
@@ -344,7 +388,9 @@ export function viewFor(loaded, tier, { variant = null } = {}) {
     powerOfCi: s.power_of_ci ? { heading: T(s.power_of_ci.heading ?? LABELS.powerOfCi, 'power'), items: s.power_of_ci.items.map((p, i) => ({ lead: T(p.lead, `power[${i}]`), text: T(p.text, `power[${i}]`), screen: T(p.screen ?? '', `power[${i}].screen`) || null, pillar: pillarInfo(p.pillar) })) } : null,
     lesson: T1(V?.lesson ?? s.lesson, V?.lesson ? `${vw}.lesson` : 'story.lesson'),
     next: T(s.next ?? '', 'story.next') || null,
-    quotes: { opening, closing, all: quotes },
+    // Before and now pairs for the video's Before | Now board (optional; the video derives pairs without them).
+    changes: (s.changes ?? []).filter(inTier).map((c, i) => ({ before: T(c.before, `story.changes[${i}].before`), now: T(c.now, `story.changes[${i}].now`) })),
+    quotes: { opening, closing, video, all: quotes },
     audiences,
     metrics,
     media: { list: media, byId: MD },

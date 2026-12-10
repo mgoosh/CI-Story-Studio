@@ -2,13 +2,15 @@
 // An error with `tier: 'external'` blocks external builds only.
 import { existsSync, readFileSync } from 'node:fs'
 import { isAbsolute, join, resolve } from 'node:path'
-import { ARTIFACT_KINDS, PLACEHOLDER_RE, baselineFacts, baselineState, factChanges, mediaBlock, strings, validateSpec, viewFor } from './spec.mjs'
+import { ARTIFACT_KINDS, PLACEHOLDER_RE, baselineFacts, baselineState, factChanges, mediaBlock, quoteShown, strings, validateSpec, viewFor } from './spec.mjs'
 import { entityHits, entityRules, forbiddenChars, numberTokens } from './text.mjs'
 
 // Fields whose strings are shown to an audience (numbers there must trace to a metric or allowed_numbers).
 const NARRATIVE = /^(meta\.(title|headline|summary)|story\.|audiences\.|quotes\[\d+\]\.text|formats\.video\.(script|hook|presenter\.role)|formats\.one_pager\.accent_heading|variants\.[^.]+\.(headline|summary|hook|lesson))/
 // Words the video may show at once (one idea per screen); longer on-screen text needs a `screen:` short form.
 export const SCREEN_WORDS = 14
+// Words on each side of a Before | Now row (two sides share the screen with the other rows).
+export const CHANGE_WORDS = 10
 /** Words on screen, as Gate A and the video planner both count them. */
 export const screenWords = (s) => (String(s ?? '').match(/[\p{L}\p{N}][\p{L}\p{N}'.,%$+~-]*/gu) ?? []).length
 // Fields that are identifiers, paths or source bookkeeping (no voice rules).
@@ -31,6 +33,18 @@ const AI_TELLS = [
 ]
 // CI facilitates; the team does the redesign and delivers it. A sentence that makes CI the doer of the team's work.
 const CI_TAKES_CREDIT = /\b(?:the CI team|CI practitioners|CI)\s+(?:then\s+|also\s+)?(redesigned|rebuilt|built|delivered|launched|implemented|deployed|fixed|cut|reduced|removed|automated|created|shipped|rolled out)\b/i
+// Praise says the team did well without saying what changed ("great job team", "the v-team did all the hard work").
+export const PRAISE = /\b(great (?:job|work)|good job|nice work|well done|kudos|congrat\w*|thanks?|thank you|proud|hard work|shout[- ]?outs?|amazing|awesome|rock ?stars?|hats off|bravo)\b/i
+// Event logistics: when, how long, how many and which sessions. The video narrates only the first approach sentence, so
+// it should say what the team did and found, not set up the event (the Power Harvesting video spent its time there).
+const LOGISTICS = [
+  /^(?:in|on|during|over)\s+(?:early |late |mid-?)?(?:january|february|march|april|may|june|july|august|september|october|november|december|q[1-4]|fy\s?\d+|\d{4}|day one|the first)\b/i,
+  /\b(?:one|two|three|four|five|six|seven|\d+)[- ](?:day|week|hour)\b/i,
+  /(?:\b\d+\+?|\{\{[^}]+\}\})\s+(?:people|participants|attendees|leaders|stakeholders)\b/i,
+  /\b(?:leader walk|agenda|kick-?off|report[- ]out|sessions?|workshop|offsite)\b/i,
+  /\bfacilitated an?\b/i,
+]
+export const logisticsMarkers = (s) => LOGISTICS.filter((re) => re.test(s)).length
 
 /** Same-tier number check: numbers in text that are not in the allowed set. */
 function untraced(text, allowed) {
@@ -117,7 +131,7 @@ export function lintStory(loaded) {
     challenge: views.external.challenge, before: views.external.before, approach: views.external.approach, unlocks: views.external.unlocks,
     results: { ...views.external.results, hero: views.external.results.hero.map((m) => `${m.display} ${m.label}`) }, power: views.external.powerOfCi,
     quotes: views.external.quotes.all.map((q) => `${q.text} ${q.attribution}`), audiences: views.external.audiences, script: views.external.formats.video.script,
-    lesson: views.external.lesson, hook: views.external.formats.video.hook, presenter: views.external.presenter?.role ?? null })
+    lesson: views.external.lesson, hook: views.external.formats.video.hook, presenter: views.external.presenter?.role ?? null, changes: views.external.changes })
   for (const { path, value } of extStrings) {
     const bad = untraced(value, views.external.allowedNumbers)
     if (bad.length) errors.push({ path: `external:${path}`, message: `number(s) ${bad.join(', ')} are not approved for external use` })
@@ -141,13 +155,37 @@ export function lintStory(loaded) {
     }
   }
 
-  // Quotes and consent.
+  // Quotes and consent. Only quotes that say what changed or what was learned appear (December 2026 feedback), so
+  // consent and wording only matter for those.
   for (const q of spec.quotes ?? []) {
-    if (q.consent.internal === 'pending') warnings.push({ path: `quotes.${q.id}`, message: `internal consent pending from ${q.speaker.name}` })
-    if (q.edited) warnings.push({ path: `quotes.${q.id}`, message: 'wording was tightened from the source: confirm with the speaker' })
-    if (q.consent.external === 'granted' && !q.external_attribution && !q.speaker.role) errors.push({ path: `quotes.${q.id}`, message: 'external quote needs external_attribution or a speaker role' })
+    const path = `quotes.${q.id}`
+    if (!q.purpose) {
+      errors.push({ path, message: 'no purpose: set purpose to impact (what changed or what it meant), learning (an insight another team can use), problem (the pain before) or praise (thanks or recognition). Only impact and learning quotes appear in outputs' })
+      continue
+    }
+    if (!quoteShown(q)) {
+      info.push({ path, message: `a ${q.purpose} quote: kept as context, never shown` })
+      continue
+    }
+    if (/\?["\u201D)]?$/.test(q.text.trim())) warnings.push({ path, message: 'is a question: a quote that appears says what changed, what it meant or what was learned. If it describes the problem, set purpose: problem' })
+    const praise = q.text.match(PRAISE)
+    if (praise) warnings.push({ path, message: `"${praise[0]}" reads as praise: if the quote thanks the team rather than saying what changed, set purpose: praise and look for one that names the change` })
+    if (q.consent.internal === 'pending') warnings.push({ path, message: `internal consent pending from ${q.speaker.name}` })
+    if (q.edited) warnings.push({ path, message: 'wording was tightened from the source: confirm with the speaker' })
+    if (q.consent.external === 'granted' && !q.external_attribution && !q.speaker.role) errors.push({ path, message: 'external quote needs external_attribution or a speaker role' })
   }
-  if (!views.external.quotes.all.length) info.push({ path: 'quotes', message: 'no quote has external consent: external outputs will run without a quote' })
+  const SQ0 = Object.fromEntries((spec.quotes ?? []).map((q) => [q.id, q]))
+  for (const slot of ['opening', 'closing']) {
+    const q = SQ0[spec.story.quotes?.[slot]]
+    if (q?.purpose && !quoteShown(q)) info.push({ path: `story.quotes.${slot}`, message: `'${q.id}' is a ${q.purpose} quote, so the ${slot} slot takes another impact or learning quote, or runs without one` })
+  }
+  if (!views.internal.quotes.all.length) warnings.push({ path: 'quotes', message: 'no impact or learning quote: every format runs without a quote. Look for one that says what changed or what was learned (close-out replies, sustainment reviews, the practitioner interview); never use praise or the problem restated' })
+  else if (!views.external.quotes.all.length) info.push({ path: 'quotes', message: 'no quote has external consent: external outputs will run without a quote' })
+
+  // The video narrates the first approach sentence alone: it should say what the team did and found, not the event.
+  const firstApproach = (spec.story.approach.summary ?? []).find((p) => typeof p === 'string' || (p.tiers ?? ['internal', 'external']).includes('internal'))
+  const lead = String(typeof firstApproach === 'string' ? firstApproach : firstApproach?.text ?? '').split(/(?<=[.!?])\s+/)[0]
+  if (lead && logisticsMarkers(lead) >= 2) warnings.push({ path: 'story.approach.summary', message: `the first sentence sets up the event (when, how long, how many): the video narrates only this sentence, so lead with what the team did and found ("People from every phase mapped the response end to end and traced each wait to its cause"), and keep dates, length and headcount for later sentences` })
 
   // Metrics.
   const S = Object.fromEntries(spec.sources.map((s) => [s.id, s]))
@@ -175,7 +213,7 @@ export function lintStory(loaded) {
   }
 
   // Story completeness against the CI-format beats.
-  const beats = { before: spec.story.before, unlocks: spec.story.unlocks, power_of_ci: spec.story.power_of_ci, change_points: spec.story.results.change_points, opening_quote: views.internal.quotes.opening }
+  const beats = { before: spec.story.before, unlocks: spec.story.unlocks, power_of_ci: spec.story.power_of_ci, change_points: spec.story.results.change_points }
   for (const [k, v] of Object.entries(beats)) if (!v) warnings.push({ path: `story.${k}`, message: 'beat missing: the CI format uses it (interview guide will ask for it)' })
   for (const a of ['ebc', 'frontier', 'cvp']) if (!spec.audiences?.[a]) warnings.push({ path: `audiences.${a}`, message: 'no audience angle' })
   if (!/\d|\{\{/.test(spec.meta.headline)) warnings.push({ path: 'meta.headline', message: 'headline states no result: action titles lead with the outcome' })
@@ -201,6 +239,9 @@ export function lintStory(loaded) {
     const long = texts.map((t, i) => [i + 1, screenWords(t)]).filter(([, n]) => n > SCREEN_WORDS)
     if (long.length) warnings.push({ path, message: `video shows item(s) ${long.map(([i, n]) => `${i} (${n} words)`).join(', ')} on screen: add a screen: short form of ${SCREEN_WORDS} words or fewer` })
   }
+  // The Before | Now board shows both sides of a row at once, so each side stays short.
+  const longRows = (s.changes ?? []).flatMap((c, i) => ['before', 'now'].filter((k) => screenWords(c[k]) > CHANGE_WORDS).map((k) => `${i + 1} ${k}`))
+  if (longRows.length) warnings.push({ path: 'story.changes', message: `row(s) ${longRows.join(', ')} run over ${CHANGE_WORDS} words: the video's Before | Now board needs short sides` })
 
   // Media files and consent.
   for (const m of views.internal.media.list) if (!existsSync(m.path)) errors.push({ path: `media.${m.id}`, message: `file not found: ${m.path}` })

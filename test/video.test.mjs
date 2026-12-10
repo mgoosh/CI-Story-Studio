@@ -7,6 +7,7 @@ import { cameraBeats } from '../src/video/camera-script.mjs'
 import { alignSentences, presenterTexts, presenterTimeline, screenTake } from '../src/video/presenter.mjs'
 import { paceStats } from '../src/video/qa.mjs'
 import { BUDGET, PACES, buildScript, captionChunks, hookFor, screenTexts, sentences, spoken } from '../src/video/script.mjs'
+import { storyboard } from '../src/video/storyboard.mjs'
 import { plantedLine, withPresenter } from '../src/video/testclip.mjs'
 
 const FIXTURE = fileURLToPath(new URL('../fixtures/contoso/story.yaml', import.meta.url))
@@ -15,27 +16,24 @@ const views = { internal: viewFor(loaded, 'internal'), external: viewFor(loaded,
 const scripts = { internal: buildScript(views.internal), external: buildScript(views.external) }
 const lines = (s) => s.scenes.flatMap((sc) => sc.lines)
 
-test('the script fits the word budget, keeps CI scene order and narrates every hero metric', () => {
+test('the script tells the story once in the storyline order, within the cap, and narrates every hero metric', () => {
   for (const tier of ['internal', 'external']) {
     const s = scripts[tier]
     assert.ok(s.words <= BUDGET.maxWords, `${tier}: ${s.words} words`)
     assert.ok(s.estSeconds <= BUDGET.targetSeconds, `${tier}: about ${s.estSeconds}s`)
-    const order = s.scenes.map((x) => x.type)
-    assert.equal(order[0], 'hook')
-    assert.equal(order.at(-1), 'close')
-    assert.ok(order.indexOf('challenge') < order.indexOf('approach') && order.indexOf('approach') < order.indexOf('results') && order.indexOf('results') < order.indexOf('power'))
+    assert.deepEqual(s.scenes.map((x) => x.type), ['hook', 'challenge', 'approach', 'unlocks', 'results', 'quote', 'close'])
     const narration = lines(s).map((l) => l.text).join(' ')
     for (const m of views[tier].results.hero) assert.ok(narration.includes(m.display), `${tier}: narration lacks ${m.display}`)
   }
 })
 
 test('a tight budget drops optional lines first and never the required ones', () => {
-  const s = buildScript(views.internal, { maxWords: 150 })
+  const s = buildScript(views.internal, { maxWords: 120 })
   assert.ok(s.dropped.length > 0)
   assert.ok(s.dropped.every((d) => d.priority < 100))
   const kept = lines(s).map((l) => l.text).join(' ')
   assert.match(kept, /The results: a 68% reduction/)
-  assert.ok(!s.scenes.some((x) => x.type === 'before'), 'a scene whose narration is all dropped is removed')
+  assert.ok(!s.scenes.some((x) => x.type === 'unlocks'), 'a scene whose narration is all dropped is removed')
 })
 
 test('the spoken form applies pronunciations while captions keep the written form', () => {
@@ -123,12 +121,14 @@ test('every block of text on screen stays within the word limit, using the short
     for (const sc of s.scenes) {
       for (const b of sc.beats) {
         // A calm pace shows a quote a sentence at a time (the pace's quote limit); everything else keeps the screen limit.
-        for (const t of [b.text, b.lead, ...(b.parts ?? [])].filter(Boolean)) assert.ok(screenWords(t) <= (b.type === 'quote' ? s.pace.quoteWords : SCREEN_WORDS), `${s.tier} ${sc.id} ${b.type}: ${t}`)
-        if (['stat', 'metric'].includes(b.type)) assert.ok(screenWords(b.label) <= 8, b.label)
+        for (const t of [b.text, b.lead, ...(b.parts ?? []), ...(b.rows ?? []).flatMap((r) => [r.before, r.now])].filter(Boolean)) assert.ok(screenWords(t) <= (b.type === 'quote' ? s.pace.quoteWords : SCREEN_WORDS), `${s.tier} ${sc.id} ${b.type}: ${t}`)
+        for (const l of [b.label, ...(b.tiles ?? []).map((x) => x.label)].filter((x) => x && ['stat', 'metric', 'board'].includes(b.type))) assert.ok(screenWords(l) <= 8, l)
       }
     }
   }
-  assert.equal(scripts.internal.scenes.find((x) => x.type === 'unlocks').beats[0].text, 'An agent flags document gaps before anyone opens the case')
+  // Without a Before | Now board, each unlock shows its short screen form.
+  const tiles = buildScript({ ...views.internal, before: null }).scenes.find((x) => x.type === 'unlocks')
+  assert.equal(tiles.beats[0].text, 'An agent flags document gaps before anyone opens the case')
   const long = 'We stopped asking partners for the same document four times. The kaizen gave us one owner and one intake, and partners noticed within weeks, which mattered more than any number we tracked.'
   const parts = screenParts(long)
   assert.equal(parts.join(' '), long)
@@ -167,24 +167,88 @@ test('a long sentence with nothing else to show gets a card of the part being sa
   assert.deepEqual(list.beats.map((b) => b.text ?? b.type), ['method'])
 })
 
-test('a results statement that restates a hero metric is not shown after its metric card', () => {
+test('a results statement that restates a hero metric is not shown after the results board', () => {
   const restated = 'Partner onboarding cycle time cut by 68% since the kaizen'
   const v = { ...views.internal, results: { ...views.internal.results, screenAccomplished: [restated, ...(views.internal.results.screenAccomplished ?? [])] } }
   const results = buildScript(v).scenes.find((x) => x.type === 'results')
-  assert.ok(results.beats.some((b) => b.type === 'metric' && b.display === '68%'))
-  assert.ok(!results.beats.some((b) => b.text === restated), results.beats.map((b) => b.text ?? b.display).join(' | '))
+  assert.ok(results.beats.some((b) => b.type === 'board' && b.tiles.some((t) => t.display === '68%')))
+  assert.ok(!results.beats.some((b) => b.text === restated), results.beats.map((b) => b.text ?? b.type).join(' | '))
 })
 
-test('a challenge point keeps its card when the narration never says its figure', () => {
+test('a challenge point shows when the narration says it, without a stat card for a figure the narration never says', () => {
   const extra = { id: 'handoffs', display: '7 handoffs', label: 'per application', kind: 'count' }
   const point = 'Partners waited through 7 handoffs across four teams'
   const ch = views.internal.challenge
-  // The explainer pace shows every point; a measured pace may leave a point's card out for time (tested below).
-  const v = { ...views.internal, formats: { ...views.internal.formats, video: { ...views.internal.formats.video, pace: 'punchy' } }, challenge: { ...ch, metrics: [extra, ...ch.metrics], points: [point, ...ch.points], screenPoints: [point, ...(ch.screenPoints ?? ch.points)] } }
+  const v = { ...views.internal, formats: { ...views.internal.formats, video: { ...views.internal.formats.video, pace: 'punchy', hook: 'Partners waited weeks to go live.' } },
+    challenge: { ...ch, summary: ['Every partner waited through handoffs across four teams before going live.'], metrics: [extra, ...ch.metrics], points: [point, ...ch.points], screenPoints: [point, ...(ch.screenPoints ?? ch.points)] } }
   const challenge = buildScript(v).scenes.find((x) => x.type === 'challenge')
   const shown = challenge.beats.map((b) => b.text ?? b.display).join(' | ')
   assert.ok(challenge.beats.some((b) => b.type === 'statement' && b.text === point), shown)
   assert.ok(!challenge.beats.some((b) => b.display === '7 handoffs'), shown)
+  // A point the narration does not say is never shown, even on a long hold.
+  assert.ok(!challenge.beats.some((b) => b.text === 'Growth plans assumed 2x more partners next year'), shown)
+})
+
+test('the storyline says each fact once: no repeat of the hook, the results answer it, and a year in a label drops nothing', () => {
+  const hero = views.internal.results.hero.map((m) => (m.id === 'partners-per-month' ? { ...m, label: 'more partners onboarded per month in 2026' } : m))
+  const v = { ...views.internal,
+    formats: { ...views.internal.formats, video: { ...views.internal.formats.video, hook: '25 days: that is how long a partner used to wait to go live.' } },
+    challenge: { ...views.internal.challenge, summary: ['Onboarding passed through four teams, each checking the same documents.', 'Getting a partner live took 25 days on average.'] },
+    results: { ...views.internal.results, hero, summary: ['By September 2026 partners went live in 8 days instead of 25 days.'] } }
+  const s = buildScript(v)
+  const said = (type) => s.scenes.find((x) => x.type === type).lines.map((l) => l.text)
+  assert.ok(!said('challenge').some((t) => t.includes('25 days')), said('challenge').join(' | '))
+  assert.deepEqual(said('results'), ['By September 2026 partners went live in 8 days instead of 25 days.', 'The results also include 3 handoffs removed from the onboarding flow and 4x more partners onboarded per month in 2026.'])
+  assert.ok(!s.notes.some((n) => n.startsWith('hook:')), s.notes.join('\n'))
+  // The answer shows as a comparison, then the results board lights each figure as it is said.
+  const results = s.scenes.find((x) => x.type === 'results')
+  assert.deepEqual(results.beats.map((b) => b.type), ['compare', 'board'])
+  assert.deepEqual([results.beats[0].before.display, results.beats[0].after.display, results.beats[0].badge.display], ['25 days', '8 days', '68%'])
+  assert.equal(results.beats[1].partCues.length, 3)
+  // Without that sentence the cut still runs, and the build notes say the hook has no answer.
+  assert.ok(scripts.internal.notes.some((n) => n.startsWith('hook: it opens on 25 days')))
+})
+
+test('the what-changed board shows only rows the narration reaches, and the method path one step per method', () => {
+  const s = scripts.internal
+  const board = s.scenes.find((x) => x.type === 'unlocks').beats[0]
+  assert.equal(board.type, 'changes')
+  assert.ok(board.rows.length >= 2 && board.rows.length === board.partCues.length)
+  assert.ok(board.rows.some((r) => /four times/.test(r.before) && /One intake/.test(r.now)), JSON.stringify(board.rows))
+  const path = s.scenes.find((x) => x.type === 'approach').beats[0]
+  assert.deepEqual([path.type, path.steps.map((x) => x.key), path.partCues.length], ['path', ['gemba', 'vsm', 'kaizen', 'ai-prototyping'], 4])
+  // Story-written rows replace the derived ones.
+  const own = buildScript({ ...views.internal, changes: [{ before: 'Four document requests', now: 'One intake' }, { before: 'Errors found late', now: 'An agent checks on day one' }] })
+  assert.deepEqual(own.scenes.find((x) => x.type === 'unlocks').beats[0].rows.map((r) => r.now), ['One intake', 'An agent checks on day one'])
+})
+
+test('the storyboard shows the quote decision and flags a hook with no answer and an approach that sets up the event', () => {
+  const int = storyboard(views.internal, { specQuotes: loaded.spec.quotes })
+  assert.match(int.markdown, /## Quote\n\n- Shown in the video: "We stopped asking partners/)
+  assert.ok(int.flags.some((f) => f.startsWith('No payoff: it opens on 25 days')), int.flags.join('\n'))
+  assert.deepEqual(storyboard(views.external).flags, [])
+  const event = { ...views.external, approach: { ...views.external.approach, summary: ['In March 2026 CI facilitated a three-day kaizen with all four teams.'] } }
+  assert.ok(storyboard(event).flags.some((f) => f.startsWith('Event-heavy:')))
+})
+
+test('a results board still follows a comparison on a short last line, a bare figure needs its label, and an approach artifact shows', () => {
+  const two = views.internal.results.hero.filter((m) => m.id !== 'handoffs-removed')
+  const v1 = { ...views.internal, results: { ...views.internal.results, hero: two, summary: ['Partners now go live in 8 days instead of 25 days.'] } }
+  assert.deepEqual(buildScript(v1).scenes.find((x) => x.type === 'results').beats.map((b) => b.type), ['compare', 'board'])
+  // "3" in "3-day" is not the 3 handoffs, so they are still narrated.
+  const v2 = { ...views.internal, results: { ...views.internal.results, summary: ['Three months after the 3-day kaizen, partners onboard 4x more each month.'] } }
+  assert.match(buildScript(v2).scenes.find((x) => x.type === 'results').lines.map((l) => l.text).join(' '), /3 handoffs removed/)
+  // An artifact the story places in the one-line approach gets the room the method path would take.
+  const v3 = { ...views.internal, formats: { ...views.internal.formats, video: { ...views.internal.formats.video, artifacts: [{ media: views.internal.media.byId['flow-chart'], scene: 'approach' }] } } }
+  const approach = buildScript(v3).scenes.find((x) => x.type === 'approach')
+  assert.deepEqual(approach.beats.map((b) => b.type), ['method', 'method', 'artifact'])
+})
+
+test('a method the narration never names gets no screen of its own', () => {
+  const lines = [{ text: 'The team mapped every step and wait with the people doing the work.', chunks: ['The team mapped every step and wait', 'with the people doing the work.'] }]
+  const items = { methods: [{ beat: { type: 'method', index: 0 }, keys: ['mapped'] }, { beat: { type: 'method', index: 1 }, keys: ['bowler'] }], pool: [{ type: 'statement', text: 'Up to nine reviews for every agent' }] }
+  const { beats } = planBeats(lines, items, { dur: (c) => 0.4 * c.split(' ').length })
+  assert.deepEqual(beats.map((b) => [b.type, b.index ?? b.text]), [['method', 0]])
 })
 
 test('a measured pace keeps each card up long enough to land and every figure, and lets an artifact follow the opening card', () => {

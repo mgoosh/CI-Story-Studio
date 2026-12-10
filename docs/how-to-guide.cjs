@@ -14,7 +14,7 @@ const args = process.argv.slice(2)
 const LIBRARY = process.env.CI_STORY_LIBRARY ?? path.join(process.env.USERPROFILE ?? '', 'OneDrive - Microsoft', 'CI Central - CI Education (Roadshows & Marketing Materials)', 'Customer Zero AI Agent')
 const OUT = path.resolve(args.find((x) => !x.startsWith('--')) ?? path.join(LIBRARY, 'CI Story Studio - How-to guide.docx'))
 const PDF = !args.includes('--no-pdf')
-const VERSION = 'Version 1.0, December 2026'
+const VERSION = 'Version 1.1, December 2026'
 
 const BURGUNDY = '73262F'
 const PLUM = '702573'
@@ -75,7 +75,7 @@ const numbering = {
 const children = [
   new Paragraph({ spacing: { after: 60 }, children: [run('CONTINUOUS IMPROVEMENT  |  CUSTOMER ZERO', { font: HEAD, size: 18, color: PLUM })] }),
   new Paragraph({ spacing: { after: 120 }, children: [run('CI Story Studio: how-to guide', { font: HEAD, size: 48, color: BURGUNDY })] }),
-  para([run('Turn finished CI work into a Customer Zero story: a two-minute video, a one-pager and a case slide, checked by the agent and approved by the person who led the work.', { size: 24 })]),
+  para([run('Turn finished CI work into a Customer Zero story: a short video, a one-pager and a case slide, checked by the agent and approved by the person who led the work.', { size: 24 })]),
   para([run(`${VERSION}. Questions: Meelad Nikpourian.`, { size: 19, color: MUTED })], { after: 240 }),
 
   eyebrow('Welcome'),
@@ -85,7 +85,7 @@ const children = [
   h2('What you get'),
   table([1700, 5400, 2260], [
     ['Format', 'What it is', 'When'],
-    ['Video', 'About two minutes, narrated and captioned, with real artifacts from the work.', 'Every story'],
+    ['Video', 'As long as the story needs, up to two minutes: told once, narrated and captioned, with real artifacts and screens that build as the narration goes.', 'Every story'],
     ['One-pager', 'The two-page CI success story, as a PDF and an editable PowerPoint.', 'Every story'],
     ['Case slide', 'One 16:9 slide that drops into an EBC, Frontier Co. or CVP deck.', 'Every story'],
     ['Email', 'An Outlook draft for a CVP FYI or an EBC follow-up.', 'When you ask'],
@@ -106,19 +106,23 @@ const children = [
   eyebrow('01 \u00B7 Before you start'),
   h1('What you need.'),
   bullet('A Microsoft-managed GitHub account (ending in _microsoft) with GitHub Copilot, set up as in the KaizenIQ setup guide.'),
-  bullet('Access to the private CI-Story-Studio repository on GitHub: ask Meelad Nikpourian.'),
+  bullet('The CI-Story-Studio repository on GitHub (github.com/mgoosh/CI-Story-Studio): the installer clones it for you.'),
   bullet('VS Code with Copilot Chat, and Work IQ connected (KaizenIQ setup guide, step 04 \u00B7 Connect).'),
   bullet('The CI Central library synced in OneDrive: CI Education > Customer Zero AI Agent. Stories and outputs live there.'),
-  bullet('PPTX Builder, the agent CI Story Studio uses to build slides (and, optionally, Process Map Builder for its privacy check).'),
+  bullet('Optional: PPTX Builder, the agent that draws the case slide and story deck (ask Meelad Nikpourian for access), and Process Map Builder for its privacy check. Without PPTX Builder the agent builds the video and one-pager and tells you the case slide was skipped.'),
   bullet('On your laptop: Node.js 22 or later, ffmpeg, Google Chrome, Python 3 with python-pptx, and PowerPoint. You do not need to check these yourself: the installer does, and tells you how to fix anything missing.'),
 
   eyebrow('02 \u00B7 Install'),
   h1('Ask Copilot to install CI Story Studio for you.'),
   step('install', 'Open VS Code, open Copilot Chat and switch it to Agent mode.'),
   step('install', 'Paste this into Copilot Chat:'),
-  prompt('Install CI Story Studio for me. Clone https://mgoosh@github.com/mgoosh/CI-Story-Studio.git into C:\\tools\\ci-story-studio, run npm ci in that folder, then run: powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1. Tell me which checks pass and which fail, and stop to ask me before any sign-in or approval.'),
+  prompt('Install CI Story Studio for me. Clone https://github.com/mgoosh/CI-Story-Studio.git into C:\\tools\\ci-story-studio, run npm ci in that folder, then run: powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1. Tell me which checks pass and which fail, and stop to ask me before any sign-in or approval.'),
   step('install', [b('What success looks like: '), 'every installer check reads ok, and CI Story Studio appears in the agent picker in Copilot Chat. If it does not show yet, open a new chat.'], { last: true }),
   note('The tools stay in C:\\tools on purpose, outside OneDrive, so they do not sync. The first video build downloads the narration and speech-check models once (about 1.2 GB); later builds run offline.'),
+  h2('Keep it up to date.'),
+  para('The agent checks for updates when a chat starts and tells you when one is waiting. To update, pick CI Story Studio in the agent picker and ask:'),
+  prompt('Update CI Story Studio.'),
+  para('It pulls the latest version, installs the agent again and tells you to open a new chat when the agent itself changed. If you or the agent ever changed the tools on your laptop, those edits are saved, not lost, but stories should never need them: what a story needs goes in its story.yaml.'),
 
   eyebrow('03 \u00B7 Your first story'),
   h1('Six steps, about an hour of your time.'),
@@ -131,6 +135,9 @@ const children = [
   para('The agent creates the story folder, reads your sources (labeled files open through your own Office) and uses Work IQ for anything newer than the decks. Every number it uses must trace to a source, and every artifact it shows must come from the work.'),
   h2('3. Shape the draft.'),
   para('The agent shows you the story in five lines, the headline numbers with their sources, what stays internal and what is missing. Correct it in plain words, for example "the cycle time was 6 weeks, not 8". It also writes a 15-minute interview guide for the gaps and for consent to use quotes.'),
+  bullet([b('Quotes say what changed. '), 'The agent only uses a quote that says what changed, what it meant or what was learned, in every format. Thanks ("great job, team") and the problem restated stay in the story as context. If no quote says what changed, the story runs without one; the interview guide asks for one.']),
+  bullet([b('The story, not the event. '), 'The kaizen gets one sentence; the story is what changed and what it achieved. Point the agent at close-out decks, bowlers and sustainment reviews, not only the event folder.']),
+  bullet([b('A storyboard before the video. '), 'The agent writes out what the video will say and show, and fixes repeats and gaps before it renders, so the first draft needs refining, not redoing.']),
   h2('4. The engagement owner approves the facts (Gate A).'),
   prompt('Prepare the Gate A packet.'),
   para('The agent writes a PDF with every figure, quote, artifact and source the story uses. Send it to the person who led the engagement. When they approve, tell the agent, for example "Sammi approved the facts today", and it records the approval and locks the facts. If you led the engagement, you are the owner. Until the approval is recorded, every internal output says DRAFT, pending owner approval.'),
@@ -156,7 +163,8 @@ const children = [
   eyebrow('05 \u00B7 Another audience, another cut'),
   h1('Reuse the approved story.'),
   bullet([b('A new audience. '), 'Ask "Tell this story to Frontier Co." The agent adds a variant: a headline, which approved numbers lead and the audience angle. A variant cannot add numbers, quotes or pictures, so it needs no new approval.']),
-  bullet([b('Video pace. '), 'Measured by default, so each card stays up long enough to read. Ask for punchy for a short social cut.']),
+  bullet([b('Video length. '), 'As long as the story needs, up to two minutes. A simple improvement gets a short video: five strong screens beat fifteen thin ones.']),
+  bullet([b('Video pace. '), 'Measured by default, so each screen stays up long enough to read. Ask for punchy for a short social cut.']),
   bullet([b('The look. '), 'Sunset is the current look; a dark option is in review with leadership. Ask the agent for a preview in either.']),
 
   eyebrow('06 \u00B7 Where things live'),
@@ -181,7 +189,11 @@ const children = [
     ['"[external only] ... results that held 90 days".', 'Add when the result started and the latest measurement that shows it held, with its source, or wait. Internal versions still build.'],
     ['"A story for this engagement may already exist".', 'Reuse that story and ask for a variant for your audience.'],
     ['"Artifact does not trace to a source".', 'Add the deck the slide came from to the sources, or tell the agent where the picture comes from. Never draw or mock up an artifact.'],
-    ['The first video build is slow.', 'It downloads the speech models once (about 1.2 GB). After that a video takes 5 to 7 minutes per version.'],
+    ['The first video build is slow.', 'It downloads the speech models once (about 1.2 GB). After that a video takes 4 to 6 minutes per version.'],
+    ['Gate A asks for a quote\'s purpose.', 'Tell the agent what each quote does. Quotes about what changed or what was learned appear; the problem or thanks stay as context.'],
+    ['"formats.one_pager.quote is not a story setting".', 'An older local change. Ask the agent to fix story.yaml: quote purposes now keep a quote out of every format.'],
+    ['The case slide was skipped.', 'PPTX Builder is not installed. Ask Meelad Nikpourian for access; everything else still builds.'],
+    ['The agent does not behave as described here.', 'Ask the agent to update CI Story Studio, then open a new chat.'],
     ['A slide export or PowerPoint step fails.', 'PowerPoint runs one automated job at a time. Close other PowerPoint automation and ask the agent to try again.'],
     ['A labeled (encrypted) source cannot be read.', 'Open the file once in Office with your account, then ask the agent to read it again.'],
     ['The case slide shows no picture.', 'The picture is internal only, or there is no room for it. Ask the agent to choose the artifact for the slide.'],

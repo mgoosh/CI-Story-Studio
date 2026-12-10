@@ -9,7 +9,7 @@ import { C, copyright, F } from '../lib/brand.mjs'
 import { withBrowser } from '../lib/browser.mjs'
 import { SUSTAIN_DAYS, baselineSnapshot, heldFor } from '../lib/lint.mjs'
 import { mediaImage } from '../lib/media.mjs'
-import { ARTIFACT_KINDS, baselineFacts, baselineState, factChanges, factsFingerprint, metricDisplay, viewFor } from '../lib/spec.mjs'
+import { ARTIFACT_KINDS, baselineFacts, baselineState, factChanges, factsFingerprint, metricDisplay, quoteShown, viewFor } from '../lib/spec.mjs'
 
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 const row = (cells, tag = 'td') => `<tr>${cells.map((c) => `<${tag}>${c}</${tag}>`).join('')}</tr>`
@@ -91,8 +91,9 @@ ${spec.allowed_numbers.map((n) => row([`<span class="num">${esc(n.value)}</span>
 </table>` : '<h2>3. Other numbers in the text</h2><p>None.</p>'}
 
 <h2>4. Quotes</h2>
-${(spec.quotes ?? []).length ? `<table>${row(['Quote', 'Speaker', 'Source', 'Consent', 'Correct?'], 'th')}
-${spec.quotes.map((q) => row([`&ldquo;${esc(q.text)}&rdquo;${q.edited ? '<br><small class="flag">Tightened from the source: confirm the wording</small>' : ''}`, `${esc(q.speaker.name)}${q.speaker.role ? `, ${esc(q.speaker.role)}` : ''}`, src(q.source), `internal: ${esc(q.consent.internal)}<br>external: ${esc(q.consent.external)}`, '<span class="box"></span>'])).join('')}
+${(spec.quotes ?? []).length ? `<p>Only quotes that say what changed or what was learned appear in the formats; quotes about the problem, and thanks or praise, are kept as context.</p>
+<table>${row(['Quote', 'Speaker', 'Source', 'Use', 'Consent', 'Correct?'], 'th')}
+${spec.quotes.map((q) => row([`&ldquo;${esc(q.text)}&rdquo;${q.edited ? '<br><small class="flag">Tightened from the source: confirm the wording</small>' : ''}`, `${esc(q.speaker.name)}${q.speaker.role ? `, ${esc(q.speaker.role)}` : ''}`, src(q.source), `${esc(q.purpose ?? 'no purpose set')}<br><small>${quoteShown(q) ? 'Shown' : 'Not shown'}</small>`, `internal: ${esc(q.consent.internal)}<br>external: ${esc(q.consent.external)}`, '<span class="box"></span>'])).join('')}
 </table>` : '<p>None.</p>'}
 
 <h2>5. Artifacts shown as the work (${artifacts.length})</h2>

@@ -24,7 +24,7 @@ export async function makeTestClip(dir, text, { voice = 'am_michael' } = {}) {
 export function withTestClip(view, clip) {
   const id = 'test-clip'
   const m = { id, kind: 'video-clip', path: clip.path, caption: null, alt: null, credit: null,
-    clip: { in: '0.3', out: (clip.duration - 0.2).toFixed(2), quote: view.quotes.opening?.id ?? null } }
+    clip: { in: '0.3', out: (clip.duration - 0.2).toFixed(2), quote: view.quotes.video?.id ?? null } }
   view.media.list.push(m)
   view.media.byId[id] = m
   view.formats.video.clips = [...(view.formats.video.clips ?? []), id]

@@ -43,8 +43,8 @@ export async function main(argv = process.argv.slice(2)) {
   const out = a.out ? resolve(a.out) : join(work, 'out')
   mkdirSync(work, { recursive: true })
   if (a['test-clip']) {
-    const q = view.quotes.opening
-    if (!q) throw new Error('--test-clip needs an opening quote in this tier')
+    const q = view.quotes.video
+    if (!q) throw new Error('--test-clip needs an impact or learning quote in this tier')
     withTestClip(view, await makeTestClip(work, q.text))
   }
   if (presenterTest) {

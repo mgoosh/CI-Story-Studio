@@ -24,6 +24,9 @@ const HELP = `CI Story Studio
   node src/cli.mjs interview <story.yaml>               15-minute interview guide for the gaps Gate A found
   node src/cli.mjs camera-script <story.yaml> [--out <file.md>]   60-90 second presenter script for a human-led video (interview/camera-script.md)
   node src/cli.mjs view <story.yaml> --tier external [--variant <name>]   Print the resolved view a renderer receives
+  node src/cli.mjs storyboard <story.yaml> [--tier internal|external|both] [--variant <name>] [--out <dir>]
+                                                        The video as text in seconds (no render): narration, screens, length, quote
+                                                        decision and editorial flags (work/<slug>/storyboard-<tier>.md). Run before a video build
   node src/cli.mjs build <story.yaml> [--formats onepager,slide,video | all | deck,email] [--tier internal|external|both] [--version v2] [--variant <name>] [--audience ebc|frontier|cvp] [--theme sunset|dark] [--changed] [--force] [--out <dir>]
                                                         Build deliverables (versioned, never overwritten) and run Gate B/C.
                                                         Without --formats: the standard package (one-pager, case slide and video); email and story deck on demand
@@ -49,8 +52,8 @@ export function args(argv) {
 }
 
 const FORMATS = {
-  slide: { module: './deck/slide.mjs', kind: 'Case slide' },
-  deck: { module: './deck/index.mjs', kind: 'Deck' },
+  slide: { module: './deck/slide.mjs', kind: 'Case slide', pptxBuilder: true },
+  deck: { module: './deck/index.mjs', kind: 'Deck', pptxBuilder: true },
   onepager: { module: './onepager/index.mjs', kind: 'One-pager' },
   email: { module: './email/index.mjs', kind: 'Email' },
   video: { module: './video/index.mjs', kind: 'Video' },
@@ -78,7 +81,7 @@ function lastBuilt(a, storyFile, tier, format) {
     const manifest = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : null
     if ((manifest?.variant ?? null) !== (a.variant ?? null)) continue
     const entry = manifest?.formats?.[format]
-    if (entry && !entry.error) return { version: `v${n}`, inputs: entry.inputs ?? null }
+    if (entry && !entry.error && !entry.skipped) return { version: `v${n}`, inputs: entry.inputs ?? null }
   }
   return null
 }
@@ -103,6 +106,27 @@ function changedFormats(a, loaded, tiers, formats) {
 }
 
 const commands = {
+  // The narrated cut as text (seconds, no render): what each scene says and shows, its length, the quote decision and
+  // editorial flags. Run it and fix story.yaml before rendering a video.
+  async storyboard(a) {
+    const loaded = loadStory(a._[1])
+    const variant = a.variant ? String(a.variant) : null
+    const tiers = a.tier === 'both' ? TIERS : [a.tier ?? 'internal']
+    const { storyboard } = await import('./video/storyboard.mjs')
+    for (const tier of tiers) {
+      const view = viewFor(loaded, tier, { variant })
+      const sb = storyboard(view, { specQuotes: loaded.spec.quotes ?? [] })
+      const name = `storyboard-${tier}${variant ? `-${variant}` : ''}.md`
+      const file = a.out ? join(resolve(a.out), name) : join(workDir(view.slug), name)
+      mkdirSync(resolve(file, '..'), { recursive: true })
+      writeFileSync(file, sb.markdown)
+      const m = Math.round(sb.seconds)
+      console.log(`[${tier}] storyboard: about ${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}, ${sb.words} words: ${file}`)
+      for (const f of sb.flags) console.log(`  FLAG  ${f}`)
+      if (!sb.flags.length) console.log('  no editorial flags')
+    }
+    return 0
+  },
   async build(a) {
     const loaded = loadStory(a._[1])
     const gate = lintStory(loaded)
@@ -134,11 +158,18 @@ const commands = {
       const manifestFile = join(outDir, 'manifest.json')
       const previous = existsSync(manifestFile) ? JSON.parse(readFileSync(manifestFile, 'utf8')) : null
       if (previous && (previous.variant ?? null) !== variant) { console.error(`${outDir} holds the ${previous.variant ? `${previous.variant} variant` : 'base story'}; build ${variant ? `the ${variant} variant` : 'the base story'} into its own version (omit --version)`); return 1 }
-      const clash = previous ? tierFormats.filter((f) => previous.formats?.[f]) : []
+      const clash = previous ? tierFormats.filter((f) => previous.formats?.[f] && !previous.formats[f].skipped) : []
       if (clash.length && !a.force) { console.error(`${outDir} already has ${clash.join(', ')}; pass --version vN for a new version or --force to rebuild`); return 1 }
       // Formats can be added to a version one at a time (the video takes longest); the manifest keeps them all.
       const manifest = { story: loaded.file, slug: view.slug, tier, version, variant, theme: activeTheme(), builtAt: new Date().toISOString(), marker: view.marker, baseline: view.baseline, outDir, formats: { ...(previous?.formats ?? {}) } }
       for (const f of tierFormats) {
+        // The case slide and story deck are drawn by PPTX Builder; without it they are skipped, and the rest builds.
+        if (FORMATS[f].pptxBuilder && !existsSync(join(PPT_BUILDER, 'src', 'cli.ts'))) {
+          const why = `PPTX Builder is not installed at ${PPT_BUILDER}, so the ${FORMATS[f].kind.toLowerCase()} was not built (ask the CI Story Studio maintainer for it, or install PPTX Builder)`
+          manifest.formats[f] = { skipped: why }
+          console.log(`\n[${tier}] ${f}: skipped. ${why}`)
+          continue
+        }
         const mod = await import(FORMATS[f].module)
         const name = deliverableName(view.title, FORMATS[f].kind, tier, version, variant)
         const wd = workDir(view.slug, tier, f)

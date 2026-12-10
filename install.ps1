@@ -9,6 +9,12 @@ function Check($label, [scriptblock]$test, $hint) {
   Write-Output ("{0} {1}{2}" -f ($(if ($pass) { '[ok]  ' } else { '[MISS]' })), $label, $(if (-not $pass -and $hint) { "  -> $hint" } else { '' }))
   if (-not $pass) { $script:ok = $false }
 }
+# Optional pieces: a miss is a note, not a blocker.
+function Optional($label, [scriptblock]$test, $hint) {
+  $pass = $false
+  try { $pass = [bool](& $test) } catch { $pass = $false }
+  Write-Output ("{0} {1}{2}" -f ($(if ($pass) { '[ok]  ' } else { '[note]' })), $label, $(if (-not $pass -and $hint) { "  -> $hint" } else { '' }))
+}
 
 Write-Output 'Prerequisites'
 Check 'Node.js 22 or later' { [int]((node --version) -replace '^v(\d+).*', '$1') -ge 22 } 'install Node.js LTS'
@@ -16,8 +22,8 @@ Check 'ffmpeg on PATH' { (Get-Command ffmpeg -ErrorAction SilentlyContinue) -ne 
 Check 'Google Chrome' { Test-Path 'C:\Program Files\Google\Chrome\Application\chrome.exe' } 'install Chrome (or set CHROME_PATH)'
 Check 'Python with python-pptx and python-docx' { python -c "import pptx, docx, PIL, lxml" 2>$null; $LASTEXITCODE -eq 0 } 'python -m pip install python-pptx python-docx pillow lxml'
 Check 'PowerPoint (COM)' { Test-Path 'Registry::HKEY_CLASSES_ROOT\PowerPoint.Application' } 'needed for deck QA renders and encrypted sources'
-Check 'PPTX Builder at C:\tools\pptx-builder-agent' { Test-Path 'C:\tools\pptx-builder-agent\src\cli.ts' } 'clone https://github.com/mgoosh/PPT-Builder there and run npm ci'
-Check 'Process Map Builder privacy-lint (optional)' { Test-Path 'C:\tools\process-map-agent\cli.py' } 'external decks skip privacy-lint without it'
+Optional 'PPTX Builder at C:\tools\pptx-builder-agent (case slide and story deck)' { Test-Path 'C:\tools\pptx-builder-agent\src\cli.ts' } 'without it, builds skip the case slide and story deck; ask the maintainer for access'
+Optional 'Process Map Builder privacy-lint' { Test-Path 'C:\tools\process-map-agent\cli.py' } 'external decks skip privacy-lint without it'
 
 Write-Output "`nDependencies"
 if (-not (Test-Path (Join-Path $root 'node_modules'))) {

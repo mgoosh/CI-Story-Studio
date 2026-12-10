@@ -26,6 +26,32 @@ test('fixture passes Gate A with no errors', () => {
   assert.deepEqual(lintStory(loadStory(FIXTURE)).errors, [])
 })
 
+test('Gate A asks what each quote does, flags a question or praise shown as impact, and points old quote switches to purposes', () => {
+  const r = lintStory(mutated((s) => {
+    delete s.quotes[0].purpose
+    s.quotes[1].text = 'Why do we wait for a region to get escalated vs. doing it proactively?'
+  }))
+  assert.ok(r.errors.some((e) => e.path === 'quotes.q-adele' && /^no purpose: set purpose to impact/.test(e.message)))
+  assert.ok(r.warnings.some((w) => w.path === 'quotes.q-lee' && /^is a question/.test(w.message)))
+  const praise = lintStory(mutated((s) => { s.quotes[1].text = 'The v-team did all the hard work.' }))
+  assert.ok(praise.warnings.some((w) => w.path === 'quotes.q-lee' && /^"hard work" reads as praise/.test(w.message)))
+  // Kept as context: noted, with no consent chase, and a story left with no quote to show is told so.
+  const hidden = lintStory(mutated((s) => { s.quotes[0].purpose = 'problem'; s.quotes[1].purpose = 'praise' }))
+  assert.ok(hidden.info.some((x) => x.path === 'quotes.q-adele' && x.message === 'a problem quote: kept as context, never shown'))
+  assert.ok(!hidden.warnings.some((w) => w.path.startsWith('quotes.')))
+  assert.ok(hidden.warnings.some((w) => w.path === 'quotes' && /^no impact or learning quote/.test(w.message)))
+  // A locally added one-pager switch fails with the fix, not a bare schema error.
+  const legacy = lintStory(mutated((s) => { s.formats.one_pager = { quote: false, back_quote: false } }))
+  assert.deepEqual(legacy.errors.map((e) => e.path), ['formats.one_pager.quote', 'formats.one_pager.back_quote'])
+  assert.match(legacy.errors[0].message, /set that quote's purpose to problem or praise/)
+})
+
+test('Gate A warns when the approach opens on event logistics, which is all the video would narrate', () => {
+  const event = lintStory(mutated((s) => { s.story.approach.summary[0] = 'In March 2026 CI facilitated a three-day kaizen with all four teams. Megan Bowen led a gemba walk first.' }))
+  assert.ok(event.warnings.some((w) => w.path === 'story.approach.summary' && /sets up the event/.test(w.message)))
+  assert.ok(!lintStory(loadStory(FIXTURE)).warnings.some((w) => w.path === 'story.approach.summary'))
+})
+
 test('metric placeholders render the tier display form or the external fallback', () => {
   const loaded = loadStory(FIXTURE)
   assert.equal(viewFor(loaded, 'internal').headline, 'Partner onboarding 68% faster in one quarter')

@@ -33,6 +33,10 @@ node src/cli.mjs build <story.yaml> [--formats onepager,slide,video | all | deck
 - Each tier folder gets `manifest.json` (files, notes and every visible text) and `vetting-report.txt`. Any other file
   in a version folder (a hand-made copy, an export) is vetted as "not built here"; see the story-vetting skill.
 - Scratch for the main CLI goes to `work\<slug>\<tier>\<format>\`.
+- Without PPTX Builder (`C:\tools\pptx-builder-agent`) the case slide and story deck are skipped with a note in the
+  build output, the manifest (`skipped`) and the vetting report; the other formats build and the build succeeds.
+- `storyboard <story.yaml> [--tier both]` writes the video as text in seconds (narration, screens, length, the quote
+  decision and editorial flags) to `work\<slug>\storyboard-<tier>.md`. Run it and clear its flags before a video build.
 
 Typical times on this machine: case slide and deck about a minute per tier, one-pager under a minute per tier, email
 seconds, video 5 to 7 minutes per tier. Tell the user before a video build.
@@ -86,6 +90,7 @@ only check what is listed. Never put a number in renderer boilerplate; it fails 
 - Designed in HTML (`template\`), fitted in Chrome by `autofit.js` (each region steps its text down until it fits),
   printed to PDF, then measured and rebuilt as native PowerPoint text boxes, shapes and pictures (`html2pptx.mjs`).
 - When a tier has no cleared opening quote, the quote slot shows the audience angle and ask ("What it means for you").
+  Only impact and learning quotes count (every format uses the same rule, so a problem or praise quote never appears).
 - Options: `formats.one_pager.quote_photo` (media id), `back_quote` (quote id), `accent_heading`.
 - QA: `node src/onepager/cli.mjs <story.yaml> --tier both --out work\<slug>\onepager-test --qa` renders the PPTX
   through PowerPoint and compares line wraps with Chrome. Look at `work\<slug>\onepager\<tier>\compare-page-*.png`.
@@ -109,66 +114,90 @@ only check what is listed. Never put a number in renderer boilerplate; it fails 
 ## Video (`src\video`)
 
 - Makes `<Title> - Video (<tier>) vN.mp4` with burned-in captions, a `(no captions).mp4`, and `.srt` and `.vtt`
-  captions at 1920x1080, 30 fps, -16 LUFS: a narrated executive cut of about two minutes (1:45 to 2:15), or a 1:00 to
-  1:30 presenter cut when the story has a recorded take.
+  captions at 1920x1080, 30 fps, -16 LUFS: a narrated executive cut as long as the story needs and at most 2:00
+  (a simple story runs about 1:15 to 1:40), or a 1:00 to 1:30 presenter cut when the story has a recorded take.
 
 ### The video standard
 
 One standard for every CI story video, from the external explainer references (WSJ, The Economist, TED-Ed: a human
-voice over graphics and real visuals) and the team's gemba-film principles:
+voice over graphics and real visuals), the team's gemba-film principles and the CI team's review of the Power
+Harvesting cut (December 2026: it ran two minutes, retold the kaizen, said "84 days" twice, closed on a quote that
+restated the problem, and its slides were thinner than its narration):
 
 1. **Hook first.** A question or a surprising number in the first seconds, with the label and title small on the same
-   frame. Context comes after the hook.
-2. **One idea per screen.** A card carries one statement of 14 words or fewer, one number, one method step, one unlock
-   or one quote sentence. The full sentence belongs in the narration.
-3. **Pace.** `formats.video.pace` picks the profile (see below). The default, `measured`, keeps each card up long
-   enough to land; `punchy` is the explainer pace of the references (they change 20 to 50 times a minute and hold 5
-   to 12 seconds at most).
-4. **Real artifacts, labeled.** Slides, process maps or screenshots from the work, with a "From the work" label and a
-   caption.
-5. **Cues keyed to words.** Each card starts on the phrase that says it.
-6. **Process, not people; plain, calm language** (ci-brand voice rules).
-7. **Own words, with consent.** A practitioner's quote, clip or presenter take follows the media consent rules below.
-8. **Close on the CI lesson.**
-9. **A person watches the final file** before it is shared; contact sheets are not enough.
+   frame. Context comes after the hook, and the results answer it.
+2. **Tell it once, outcome first.** Hook, the challenge, what the team did (one line), what changed, the results, an
+   impact quote if there is one, the CI lesson. No line says what an earlier line said; the event gets one sentence.
+3. **As long as the story needs.** No length to fill: a scene adds a sentence only when it says something new, and
+   2:00 is a cap. Five strong screens beat fifteen thin ones.
+4. **Every screen says what the narration says.** A card shows the point being spoken, never another point; a figure
+   appears on the phrase that says it. Where the story has more to show, one screen builds with the narration (a
+   method path, a Before | Now board, a results board, a before and after comparison) instead of a run of thin cards.
+5. **Pace.** `formats.video.pace` picks the profile (see below). The default, `measured`, keeps each screen up long
+   enough to land; `punchy` is the explainer pace for a short social cut.
+6. **Real artifacts, labeled.** Slides, process maps or screenshots from the work, with a "From the work" label and a
+   caption, shown while the narration is about them.
+7. **Process, not people; plain, calm language** (ci-brand voice rules).
+8. **Own words, with consent.** Only a quote that says what changed or what was learned (an impact or learning quote);
+   a practitioner's quote, clip or presenter take follows the media consent rules below.
+9. **Close on the CI lesson.**
+10. **A person watches the final file** before it is shared; contact sheets are not enough.
 
 ### Narrated cut (default)
 
 - Pipeline:
-  1. The script builder picks narration lines in CI scene order (hook, challenge, before, approach, unlocks, results,
-     quote, power, close) within the time budget.
-  2. The beat planner (`beats.mjs`) turns each scene into single-focus beats keyed to its narration.
+  1. The script builder writes the storyline (hook, challenge, approach, unlocks, results, quote, close). The before
+     beat shows in the unlocks scene as the Before | Now board and the power of CI folds into the lesson; artifacts
+     placed in `before` show in the challenge, those in `power` in the approach.
+     - Challenge: its sentences in order while they add something new, up to about 48 words; a sentence that repeats
+       the hook (same figures, most of the same words) is left out.
+     - Approach: the first approach sentence only.
+     - Unlocks: the first sentence of each unlock.
+     - Results: the results summary sentences that state hero figures first (a change counts when the sentence says
+       its own figure or both its before and after figures: "~22 days instead of 84 days"), then a list of the hero
+       figures they leave out ("The results:" or "The results also include"), then up to about 30 words more.
+     - The 2:00 cap drops the lowest-priority optional lines only when the cut would run over.
+  2. The beat planner (`beats.mjs`) turns each scene into screens keyed to its narration.
   3. Kokoro narrates each line (voice `af_heart`), and Whisper checks it.
   4. The brand stage renders frame by frame in 4 parallel Chrome instances; ffmpeg mixes, levels and muxes.
-  5. QA: Whisper on the final mix, loudness, pace, stills and contact sheets.
+  5. QA: Whisper on the final mix, loudness, pace, stills and contact sheets (a composite screen gets a second still
+     once it has built).
 - Hook: `formats.video.hook` (text or tier text; placeholders keep it tier-safe). Without one, the video opens on the
   challenge metric with the biggest gap internally and on a question externally; a note asks for an authored hook
-  when neither fits.
-- Beats: statement cards use the `screen:` short forms. A scene opens on what its first line says (never on an
-  unrelated point), a results statement that restates a hero metric is left out, and a long sentence with nothing else
-  to show gets a card of the part being said. A challenge point that cites a figure gives way to that figure's stat
-  card only when the narration says the figure (in the external cut, a figure that falls back to words keeps its
-  point on screen). Cards alternate sides across the whole video: the side names where a statement's disc, a
-  figure's panel, an unlock's tile or a pillar's disc sits.
+  when neither fits. When the hook opens on a figure that a change metric starts from and the results never say where
+  it ended up, the build notes (and the storyboard) say so.
+- Screens:
+  - Challenge: statement cards of what is being said (a line that opens on a lead-in such as "When demand grows," shows
+    its main clause), and a stat card for a figure the narration says.
+  - Approach: the method path, one screen with every CI method as a step, each lit in turn (as the narration names it
+    when it names them in order) with that step's text in a card below.
+  - Unlocks: the Before | Now board, a row as the narration reaches it, from `story.changes` or, without it, before
+    points paired with accomplishments that share their words (a derived row shows only when the narration covers it;
+    with fewer than two rows the scene shows each unlock instead).
+  - Results: a comparison when a line says a change's before and after figures and a later line says the rest (two
+    bars and the change as a badge), then the results board: every hero figure on one screen, each lit and counted up
+    as it is said. A statement the narration says can follow.
+  - A statement the narration does not say is never shown, a method it never names gets no screen of its own, and an
+    artifact shows from the line that covers its caption (else after the scene's first card), never inside a building
+    screen or between two figures; one with no room is left out with a note.
 - Artifacts: `formats.video.artifacts: [{ media, scene }]`. Media `kind: slide` takes a `.pptx` `path` and a `slide`
-  number; the slide is exported through PowerPoint and cached in `work\_media`. An artifact shows full frame after
-  the scene's first statement. The usual media tier rules apply, so slides tagged internal never reach the external
-  cut. Gate A cannot read text inside an image: check artifacts by eye.
+  number; the slide is exported through PowerPoint and cached in `work\_media`. The usual media tier rules apply, so
+  slides tagged internal never reach the external cut. Gate A cannot read text inside an image: check artifacts by eye.
 - Options:
   - `formats.video.pace`: `measured` (default) or `punchy`.
     - `measured` (December 2026 sprint review: the explainer pace read as "a little too punchy" for an executive
       story): a card stays up at least about 3.5 seconds and a real artifact about 6.5 seconds, so a statement that
       would cut in sooner is left out (the narration still says it); a quote shows a sentence at a time on one side;
       lines and scenes get a little more air; dissolves are longer and icons and figures settle without overshoot.
-      The voice keeps its natural speed so two minutes still carry every CI beat.
     - `punchy`: a new card about every three seconds, for a short social or mobile cut.
   - `formats.video.voice` and `speed` (0.8 to 1.2; default 1.0).
   - `pronunciations`: written form mapped to spoken form, for a word Whisper or a listener gets wrong. Spell numbers
     out in a spoken form (`FY26: F Y twenty-six`): Gate B traces digits in the spoken narration too, so `F Y 26`
     fails as an untraced 26.
   - `clips`: media ids of `video-clip` media with `clip.in`, `clip.out` and `clip.quote` (a quote id, or the
-    transcript as free text).
-  - `script`: authored narration per scene, used verbatim instead of the generated lines.
+    transcript as free text). A clip that voices a problem or praise quote is not shown.
+  - `script`: authored narration per scene, used verbatim instead of the generated lines (any scene, including
+    `before` and `power`).
 
 ### Presenter cut (human-led)
 
@@ -190,22 +219,27 @@ voice over graphics and real visuals) and the team's gemba-film principles:
 
 ### QA
 
+- First, `node src/cli.mjs storyboard <story.yaml> --tier both` (seconds): clear its editorial flags in `story.yaml`.
 - Standalone: `node src/video/cli.mjs <story.yaml> --tier internal|external --out <dir> [--shots-only] [--no-asr]
   [--no-captions] [--test-clip] [--test-presenter[=audio]]`. `--shots-only` makes the script, narration, stills and
   contact sheets in about a minute, with pace estimated from the stills; review those before a full render.
 - Look at `work\<slug>\<tier>\video\sheets\sheet-*.png` and read `qa.json`. Pace targets come from the profile:
-  `measured` at least 6 picture changes a minute and no hold over 18 seconds (a quote shown a sentence at a time on
-  one card changes text but barely the frame), `punchy` at least 15 and no hold over 10
+  `measured` at least 5 picture changes a minute and no hold over 20 seconds (a quote shown a sentence at a time
+  changes text but barely the frame, and a board that builds row by row changes it less than a new card),
+  `punchy` at least 15 and no hold over 10
   (measured on the clean MP4: 1 frame a second at 43x24 grayscale, a mean difference over 8 counts as a change, and a
   run of changed seconds counts once, since a dissolve can straddle two samples). On that measure the Agents, Unlocked
-  v3 cut (punchy) changed 14.4 times a minute; the measured cut of the same story about 10.6. Other targets: no
+  v3 cut (punchy) changed 14.4 times a minute; the measured cut of the same story about 10.6, and the storyline
+  Power Harvesting cut about 11. Other targets: no
   narration line above 0.10 WER; final-mix content-word error under 8%; loudness within 1 LU of -16.
 - Limits:
-  - Kokoro speaks about 150 to 160 words a minute, so dense stories drop optional lines (the notes list them). A
-    dropped line can still appear as a card, so a card may show a point the narration skips.
-  - Scenes show at most 4 points or cards, 6 methods and 3 metrics.
+  - Kokoro speaks about 150 to 160 words a minute; a story that would run over 2:00 drops its lowest-priority
+    optional lines (the notes list them).
+  - Scenes show at most 4 points or cards, 6 methods, 4 Before | Now rows and 3 metrics.
   - At the measured pace a dropped statement leaves the card before it up while the narration moves on, so a card
     can stay on a point for a sentence after it.
+  - Deriving Before | Now rows matches words, so it misses pairs worded differently: write `story.changes`.
+  - A method path lights its steps evenly when the narration does not name them in order.
   - A generated question hook needs a "because" or ", so" clause in the challenge; otherwise set
     `formats.video.hook`.
   - Captions repeat the quote text shown on the quote card.

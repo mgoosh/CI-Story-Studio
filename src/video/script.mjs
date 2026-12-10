@@ -1,15 +1,25 @@
-// Executive cut (about two minutes) in CI-format scene order, built only from the tier view. It opens on a hook (no
+// Executive cut (as long as the story needs, up to two minutes) in the storyline order, built only from the tier view. It opens on a hook (no
 // title card) and closes on the CI lesson. Each scene plays as single-focus beats keyed to its narration (beats.mjs).
 // Each narration line carries its caption text (`text`, the written form), its spoken form (`say`), the plain spoken
 // form used as the ASR reference (`plain`), caption chunks and reveal cues; each beat names the cue it starts on.
 import { LABELS, copyright } from '../lib/brand.mjs'
 import { numberTokens, squash, wordCount } from '../lib/text.mjs'
-import { HOLD, LABEL, coverage, iconFor, planBeats, screenParts, screenWords, shortLabel, similarity, SCREEN_WORDS } from './beats.mjs'
+import { HOLD, LABEL, coverage, hasFigure, iconFor, planBeats, screenParts, screenWords, shortLabel, similarity, SCREEN_WORDS } from './beats.mjs'
 
 export const ORDER = ['hook', 'challenge', 'before', 'approach', 'unlocks', 'results', 'quote', 'power', 'close']
+// The narrated cut tells the story once, outcome first, and only as long as it needs (December 2026 feedback on
+// Power Harvesting: the cut ran two minutes because every beat had a scene, retold the approach in the power of CI and
+// spent its time on the event). The before beat shows as the Before | Now board in what changed, and the power of CI
+// folds into the CI lesson. Authored scripts may still use every scene.
+export const STORYLINE = ['hook', 'challenge', 'approach', 'unlocks', 'results', 'quote', 'close']
+// Where an artifact placed in a folded scene shows instead.
+export const FOLDED = { before: 'challenge', power: 'approach' }
 // leadIn: narration starts this soon after the first frame. tail: hold after the last line; closeHold: a silent close.
 export const PACE = { leadIn: 0.35, gap: 0.32, sceneGap: 0.6, tail: 2.6, closeHold: 4, syllablesPerSecond: 4.45, clipPre: 0.8, clipPost: 0.6, silentHold: 4 }
-export const BUDGET = { maxWords: 300, targetSeconds: 128, minSeconds: 105, maxSeconds: 135 }
+// A cap, not a length to fill: the storyline takes what the story needs, and 2:00 is the most it may run.
+export const BUDGET = { maxWords: 300, targetSeconds: 114, maxSeconds: 120 }
+// Words a scene narrates at most beyond its lead line: a later sentence joins only when it says something new and fits.
+export const SCENE_WORDS = { challenge: 48, results: 30 }
 
 // Pace profiles (formats.video.pace). The first cuts copied the explainer references (a new card about every three
 // seconds), which the December 2026 sprint review found a little too punchy for an executive story. `measured`, the
@@ -18,9 +28,11 @@ export const BUDGET = { maxWords: 300, targetSeconds: 128, minSeconds: 105, maxS
 // still carry every CI beat. `punchy` keeps the explainer pace for a short social or mobile cut. gap and sceneGap
 // override PACE; hold drives the beat planner; fade and calm drive the stage; quoteWords caps a quote card (a calm cut
 // shows a quote a sentence at a time); qa sets the pace targets the build reports against (a quote read a sentence at a
-// time on one card changes text but barely the frame, so the measured hold limit leaves room for it).
+// time on one card changes text but barely the frame, so the measured hold limit leaves room for it). Fewer, richer
+// screens (a board that builds row by row) change the picture less often than a card a sentence, so the measured
+// targets allow it.
 export const PACES = {
-  measured: { speed: 1, gap: 0.45, sceneGap: 0.9, hold: { max: 9, min: 3.4, artifact: 6.5, tail: 1, thin: true }, fade: 0.55, calm: true, quoteWords: 24, qa: { minPerMinute: 6, maxHold: 18 } },
+  measured: { speed: 1, gap: 0.45, sceneGap: 0.9, hold: { max: 9, min: 3.4, artifact: 6.5, tail: 1, thin: true }, fade: 0.55, calm: true, quoteWords: 24, qa: { minPerMinute: 5, maxHold: 20 } },
   punchy: { speed: 1, gap: PACE.gap, sceneGap: PACE.sceneGap, hold: HOLD, fade: 0.28, calm: false, quoteWords: SCREEN_WORDS, qa: { minPerMinute: 15, maxHold: 10 } },
 }
 export const DEFAULT_PACE = 'measured'
@@ -212,6 +224,73 @@ export function parseTime(v) {
 
 const norm = (s) => squash(s).toLowerCase().replace(/[^a-z0-9 ]/g, '')
 
+// ---------- what a line says ----------
+
+const byIdOf = (list) => Object.fromEntries((list ?? []).map((x) => [x.id, x]))
+
+/** A change metric's before and after figures: the metrics it pairs with, else its own points (internal). */
+function pairFigures(m, view) {
+  const M = byIdOf(view.metrics)
+  return m.pair ? [M[m.pair.before]?.display, M[m.pair.after]?.display] : [m.baseline?.display, m.after?.display]
+}
+
+/**
+ * Whether a sentence states a metric: its own figure (a figure with no unit, like "3", also needs its label's words
+ * nearby: "3 handoffs removed"), or both its before and after figures.
+ */
+export function statesMetric(text, m, view) {
+  if (hasFigure(text, m.display) && (/[^\d.,\s]/.test(m.display) || coverage(m.label ?? '', text) >= 0.3)) return true
+  const pair = pairFigures(m, view)
+  return pair.every(Boolean) && pair.every((d) => hasFigure(text, d))
+}
+
+/**
+ * Whether a line says nothing new: every figure in it was spoken already and most of its words were too, or (with no
+ * figures) nearly all of its words were. The Power Harvesting cut said "84 days" in the hook and again in the challenge.
+ */
+export function repeats(text, said) {
+  if (!said?.length) return false
+  const before = said.join(' ')
+  const nums = numberTokens(text).map((t) => t.norm)
+  const spokenNums = new Set(numberTokens(before).map((t) => t.norm))
+  const c = coverage(text, before)
+  return nums.length ? nums.every((n) => spokenNums.has(n)) && c >= 0.45 : c >= 0.75
+}
+
+const figureOf = (d) => {
+  const t = numberTokens(String(d ?? ''))[0]
+  return t ? Number(t.norm) : null
+}
+const unitOf = (d) => String(d ?? '').replace(/^[^\d]*[\d.,]+\s*/, '').trim().toLowerCase()
+
+/** A comparison of a change metric's before and after figures (same unit), with the change as its badge; or null. */
+export function compareOf(m, view) {
+  const [b, a] = pairFigures(m, view)
+  const vb = figureOf(b)
+  const va = figureOf(a)
+  if (!b || !a || vb == null || va == null || vb === va || unitOf(b) !== unitOf(a)) return null
+  return { metricId: m.id, before: { label: LABEL.before, display: b, value: vb }, after: { label: LABEL.now, display: a, value: va }, badge: { display: m.display, label: shortLabel(m.label) } }
+}
+
+/**
+ * Before | Now rows for the what-changed board: the story's own `changes`, else each before point paired with the
+ * accomplishment or unlock that shares the most words with it (rows that pair weakly are left out).
+ */
+export function changeRows(view) {
+  if (view.changes?.length) return view.changes.slice(0, 4).map((c) => ({ before: c.before, now: c.now, authored: true }))
+  const befores = view.before?.screenPoints ?? view.before?.points ?? []
+  const nows = [...(view.results.screenAccomplished ?? view.results.accomplished ?? []), ...(view.unlocks?.items ?? []).map((u) => u.screen ?? u.text)]
+  const used = new Set()
+  const rows = []
+  for (const before of befores) {
+    const best = nows.map((now, i) => ({ now, i, s: similarity(before, now) })).filter((x) => !used.has(x.i)).sort((x, y) => y.s - x.s)[0]
+    if (!best || best.s < 0.15) continue
+    used.add(best.i)
+    rows.push({ before, now: best.now })
+  }
+  return rows.slice(0, 4)
+}
+
 // ---------- hook ----------
 
 const capFirst = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s)
@@ -318,7 +397,7 @@ export function sceneData(type, view, mediaItem) {
     case 'unlocks': return view.unlocks ? { chapter: view.unlocks.heading } : null
     case 'results': return { chapter: view.results.heading }
     case 'quote': {
-      const q = view.quotes.opening
+      const q = view.quotes.video
       if (!q) return null
       const photo = mediaItem?.kind === 'photo' ? mediaItem : view.quotePhoto?.kind === 'photo' ? view.quotePhoto : null
       return { chapter: LABEL.quote, quoteId: q.id, name: q.name, role: q.name ? q.role : null, attribution: q.name ? null : q.attribution, photo: media(photo) }
@@ -360,8 +439,23 @@ function clipScene(view, m, notes) {
 /** Generated narration candidates for one scene, each with a priority (higher stays longer under the budget). */
 function generatedLines(type, view, corpus, ctx) {
   const L = (text, priority, extra = {}) => ({ text: endStop(squash(text)), priority, ...extra })
-  // Sentences that carry a number are the evidence an executive remembers, so they outrank connective sentences.
-  const ranked = (sents, ranks) => sents.map((s, i) => L(s, i === 0 ? ranks[0] : Math.min(ranks[0] - 1, ranks[Math.min(i, ranks.length - 1)] + (numberTokens(s).length ? 15 : 0))))
+  const said = ctx.said ?? []
+  // A scene's sentences in order: the first that says something new leads (required), and later ones join while they
+  // add something new and the scene stays within `cap` words. Sentences with a number are the evidence an executive
+  // remembers, so they outlast connective sentences under the budget.
+  const inOrder = (xs, cap, ranks) => {
+    const out = []
+    let words = 0
+    for (const x of xs) {
+      if (repeats(x.s, [...said, ...out.map((l) => l.text)])) continue
+      const n = wordCount(x.s)
+      if (out.length && words + n > cap) break
+      const rank = out.length ? Math.min(95, ranks[Math.min(out.length - 1, ranks.length - 1)] + (numberTokens(x.s).length ? 10 : 0)) : REQUIRED
+      out.push(L(x.s, rank, x.item != null ? { item: x.item } : {}))
+      words += n
+    }
+    return out
+  }
   switch (type) {
     case 'hook': {
       const h = ctx.hook
@@ -372,8 +466,7 @@ function generatedLines(type, view, corpus, ctx) {
       const used = ctx.hook?.used
       let sents = challengeSentences(view)
       if (used) sents = sents.flatMap((x) => (x.s === used.sentence ? (used.rest ? [{ ...x, s: used.rest }] : []) : [x]))
-      if (view.challenge.summary.length) return ranked(sents.map((x) => x.s), [REQUIRED, 75, 64, 50, 32, 20])
-      return sents.map((x, i) => L(x.s, i ? 70 - i * 12 : REQUIRED, x.item != null ? { item: x.item } : {}))
+      return inOrder(sents, SCENE_WORDS.challenge, [75, 64, 50, 32])
     }
     case 'before':
       // Each beat's lead line outranks every secondary sentence, so a tight budget never drops a whole CI beat.
@@ -382,31 +475,56 @@ function generatedLines(type, view, corpus, ctx) {
         return L(lowered ? `Before, ${lowered}` : p, [81, 45, 25, 15][Math.min(i, 3)], { item: i })
       })
     case 'approach': {
-      if (view.approach.summary.length) return ranked(view.approach.summary.flatMap((p) => sentences(p)), [REQUIRED, 80, 62, 48, 30, 18])
+      // One line: what the team did and found (Gate A warns when the first sentence sets up the event instead).
+      const first = view.approach.summary.flatMap((p) => sentences(p))[0]
+      if (first) return [L(first, REQUIRED)]
       const parts = view.approach.methods.map((m) => lowerFirst(m.text, corpus) ?? m.text)
       if (!parts.length) return []
       const list = parts.length > 1 ? `${parts.slice(0, -1).join(', ')}${parts.length > 2 ? ',' : ''} and ${parts.at(-1)}` : parts[0]
       return [L(`The team ${list}`, REQUIRED)]
     }
     case 'unlocks':
-      return (view.unlocks?.items ?? []).flatMap((u, i) => sentences(u.text).map((s, k) => L(s, [82, 56, 34, 15][Math.min(i, 3)] - k * 20, k === 0 ? { cue: `item-${i}`, item: i } : {})))
+      // What changed: one line an unlock, its first sentence.
+      return (view.unlocks?.items ?? []).map((u, i) => ({ s: sentences(u.text)[0], i })).filter((x) => x.s && !repeats(x.s, said))
+        .map((x, k) => L(x.s, [82, 70, 58, 46][Math.min(k, 3)], { cue: `item-${x.i}`, item: x.i }))
     case 'results': {
+      // Each hero figure is said once: the story's own sentences that state them first (they answer the hook: "~22 days
+      // instead of 84 days"), then a list of the figures they leave out, then a sentence that adds something new.
       const hero = view.results.hero.slice(0, 3)
+      const sents = view.results.summary.flatMap((p) => sentences(p))
       const lines = []
-      if (hero.length) {
+      const stated = new Set()
+      const cuesFor = (s, ms) => ms.map((m) => ({ name: `metric-${hero.indexOf(m)}`, needle: hasFigure(s, m.display) ? m.display : pairFigures(m, view)[1] }))
+        .map((c) => ({ ...c, at: s.indexOf(c.needle) })).sort((a, b) => a.at - b.at).map(({ name, needle }) => ({ name, needle }))
+      for (const s of sents) {
+        const ms = hero.filter((m) => !stated.has(m.id) && statesMetric(s, m, view))
+        if (!ms.length) continue
+        ms.forEach((m) => stated.add(m.id))
+        // A sentence that answers the hook (a change's before and after figures) gets a beat of silence to land.
+        const answers = ms.some((m) => !hasFigure(s, m.display) && pairFigures(m, view).every((d) => hasFigure(s, d)))
+        lines.push(L(s, REQUIRED, { cues: cuesFor(s, ms), post: answers ? 1 : 0.3 }))
+      }
+      const rest = hero.filter((m) => !stated.has(m.id))
+      if (rest.length) {
         const phrase = (m) => `${articleFor(m.display, m.label)}${m.display} ${m.label}`
-        const items = hero.map(phrase)
+        const items = rest.map(phrase)
         const sep = items.some((x) => x.includes(',')) ? '; ' : ', '
         const list = items.length === 1 ? items[0] : items.length === 2 ? `${items[0]}${sep === '; ' ? ';' : ''} and ${items[1]}` : `${items.slice(0, -1).join(sep)}${sep.trim()} and ${items.at(-1)}`
-        lines.push(L(`${hero.length > 1 ? 'The results' : 'The result'}: ${list}`, REQUIRED, { cues: hero.map((m, i) => ({ name: `metric-${i}`, needle: m.display })), post: 0.5 }))
+        const lead = lines.length ? 'The results also include' : `${hero.length > 1 ? 'The results' : 'The result'}:`
+        lines.push(L(`${lead} ${list}`, REQUIRED, { cues: rest.map((m) => ({ name: `metric-${hero.indexOf(m)}`, needle: m.display })), post: 0.5 }))
       }
-      const heroNums = new Set(hero.flatMap((m) => numberTokens(`${m.display} ${m.label}`).map((t) => t.norm)))
-      const summary = view.results.summary.flatMap((p) => sentences(p)).filter((s) => !numberTokens(s).some((t) => heroNums.has(t.norm)))
-      summary.forEach((s, i) => lines.push(L(s, [85, 42, 25][Math.min(i, 2)])))
+      let words = 0
+      for (const s of sents) {
+        if (lines.some((l) => l.text === endStop(squash(s))) || hero.some((m) => statesMetric(s, m, view)) || repeats(s, [...said, ...lines.map((l) => l.text)])) continue
+        const n = wordCount(s)
+        if (words + n > SCENE_WORDS.results) break
+        lines.push(L(s, [60, 42, 25][Math.min(words ? 1 : 0, 2)]))
+        words += n
+      }
       return lines
     }
     case 'quote': {
-      const q = view.quotes.opening
+      const q = view.quotes.video
       if (!q) return []
       return [L(quoteLeadIn(q), 90, { group: 'quote', post: 0.1 }), L(q.text, 90, { group: 'quote', cue: 'quote', post: 0.7 })]
     }
@@ -491,6 +609,53 @@ const methodKeys = (m) => [...new Set([...(METHOD_WORDS[m.method] ?? []), m.name
 
 const statement = (text, extra = {}) => ({ type: 'statement', text, icon: iconFor(text), ...extra })
 
+/**
+ * The what-changed board: Before | Now rows, each shown when the narration reaches it. A story's own rows always show;
+ * a derived row only when the narration covers it. Null with fewer than two rows (the scene shows its unlocks instead).
+ */
+function changesBoard(s, view) {
+  const rows = changeRows(view)
+    .map((r, i) => ({ ...r, i, li: s.lines.findIndex((l) => Math.max(coverage(r.now, l.text), coverage(r.before, l.text)) >= 0.3) }))
+    .filter((r) => r.li >= 0 || r.authored)
+  if (rows.length < 2) return null
+  const at = (r) => (r.li < 0 ? Infinity : r.li)
+  rows.sort((a, b) => at(a) - at(b) || a.i - b.i)
+  return {
+    beat: { type: 'changes', heads: [LABEL.before, LABEL.now], rows: rows.map(({ before, now }) => ({ before, now })) },
+    start: { li: 0 },
+    parts: rows.map((r) => (r.li >= 0 ? { li: r.li } : null)),
+    until: s.lines.length - 1,
+  }
+}
+
+const boardSource = (view, hero) => {
+  if (view.tier === 'external') return LABEL.externalSource
+  const titles = [...new Set(hero.map((m) => m.sourceTitle).filter(Boolean))]
+  return titles.length ? `Source: ${titles.join('; ')}` : null
+}
+
+/**
+ * The results screens: a comparison when a line says a change's before and after figures and a later line says the
+ * rest, then a board of the hero results that lights each one as the narration says it.
+ */
+function resultsBoards(s, view, hero) {
+  const out = []
+  let from = 0
+  const pairSaid = (m, text) => compareOf(m, view) && pairFigures(m, view).every((d) => hasFigure(text, d))
+  const li = s.lines.findIndex((l) => hero.some((m) => pairSaid(m, l.text)))
+  if (li >= 0 && li < s.lines.length - 1) {
+    const cmp = compareOf(hero.find((m) => pairSaid(m, s.lines[li].text)), view)
+    out.push({ beat: { type: 'compare', ...cmp }, start: { li }, parts: [null, { needle: cmp.after.display }], until: li })
+    from = li + 1
+  }
+  const later = s.lines.slice(from)
+  const needle = (m) => (later.some((l) => hasFigure(l.text, m.display)) ? m.display : pairFigures(m, view)[1] ?? m.display)
+  const until = s.lines.reduce((acc, l, i) => (i >= from && hero.some((m) => hasFigure(l.text, m.display)) ? i : acc), from)
+  const tiles = hero.map((m) => ({ metricId: m.id, display: m.display, label: shortLabel(m.label) }))
+  out.push({ beat: { type: 'board', tiles, source: boardSource(view, hero) }, start: { li: from }, parts: hero.map((m) => ({ needle: needle(m) })), until })
+  return out
+}
+
 /** Where each part of a line's text starts among its caption phrases: [{ ci, frac }] (parts in order). */
 function partSlots(line, parts) {
   const starts = []
@@ -526,18 +691,31 @@ function sceneItems(s, view, ctx) {
       return { byItem, pool: byItem }
     }
     case 'approach':
+      // The narrated cut shows the CI method path as one screen that lights each step in turn. An artifact the story
+      // places in this scene (one line long) needs the room, so then each method the line names gets its own screen.
+      if (ctx.composite && view.approach.methods.length > 1 && !ctx.artifacts.some((a) => a.scene === 'approach')) {
+        const steps = view.approach.methods.slice(0, 6)
+        return { composites: [{ beat: { type: 'path', steps: steps.map((m) => ({ key: m.method, name: m.name, text: m.text })) }, start: { li: 0 }, parts: steps.map((m) => ({ re: new RegExp(`\\b(${methodKeys(m).map(escapeRe).join('|')})`, 'i') })), until: s.lines.length - 1, sequence: true }] }
+      }
       return { methods: view.approach.methods.slice(0, 6).map((m, i) => ({ beat: { type: 'method', index: i }, keys: methodKeys(m) })) }
-    case 'unlocks':
+    case 'unlocks': {
+      if (ctx.composite) {
+        const board = changesBoard(s, view)
+        if (board) return { composites: [board] }
+      }
       return { byItem: (view.unlocks?.items ?? []).slice(0, 4).map((u, i) => ({ type: 'unlock', item: i, index: i, title: u.title, text: u.screen ?? u.text, kind: u.kind ?? null })) }
+    }
     case 'results': {
       const hero = view.results.hero.slice(0, 3)
-      const anchored = hero.map((m, i) => ({ cue: `metric-${i}`, beat: { type: 'metric', item: i, index: i, ...statCard(m, view) } }))
-      // A statement that restates a hero metric would show the same result twice in a row.
+      // A statement that would repeat a hero result would show the same result twice in a row.
       const nums = (t) => numberTokens(t).map((x) => x.norm)
       const restates = (t) => hero.some((m) => nums(m.display).some((n) => nums(t).includes(n)) && similarity(t, `${m.display} ${m.label ?? ''}`) >= 0.4)
       const texts = []
       for (const t of [...view.results.changePoints, ...(view.results.screenAccomplished ?? [])]) if (!restates(t) && !texts.some((x) => similarity(x, t) >= 0.6)) texts.push(t)
-      return { anchored, pool: texts.map((t) => statement(t)) }
+      const pool = texts.map((t) => statement(t))
+      if (ctx.composite && hero.length > 1) return { composites: resultsBoards(s, view, hero), pool }
+      const anchored = hero.map((m, i) => ({ cue: `metric-${i}`, beat: { type: 'metric', item: i, index: i, ...statCard(m, view) } }))
+      return { anchored, pool }
     }
     case 'power':
       return { byItem: (view.powerOfCi?.items ?? []).slice(0, 4).map((p, i) => ({ type: 'power', item: i, index: i, lead: p.lead, text: p.screen ?? p.text, pillar: p.pillar?.id ?? null })) }
@@ -566,7 +744,7 @@ function sceneBeats(s, view, ctx) {
       const d = s.data
       const beats = [{ type: 'speaker', name: d.name, role: d.role, attribution: d.attribution, photo: d.photo, li: lines.length ? 0 : null, ci: 0 }]
       const qi = lines.findIndex((l) => l.cues?.quote != null)
-      const q = view.quotes.opening
+      const q = view.quotes.video
       if (qi >= 0 && q) {
         const parts = screenParts(q.text, ctx.quoteWords ?? SCREEN_WORDS)
         partSlots(lines[qi], parts).forEach((p, j) => beats.push({ type: 'quote', text: parts[j], part: j, li: qi, ...p }))
@@ -587,7 +765,10 @@ export function attachBeats(scenes, view, ctx, notes) {
   for (const a of ctx.artifacts) if (!types.has(a.scene)) notes.push(`artifact '${a.media.id}': this cut has no ${a.scene} scene, so it is not shown`)
   for (const s of scenes) {
     const { beats, unplaced = [] } = sceneBeats(s, view, ctx)
-    for (const b of unplaced) if (b.type === 'artifact') notes.push(`artifact '${b.media.mediaId}': no free phrase in the ${s.type} scene, so it is not shown`)
+    for (const b of unplaced) {
+      if (b.type === 'artifact') notes.push(`artifact '${b.media.mediaId}': no free phrase in the ${s.type} scene, so it is not shown`)
+      else if (['path', 'changes', 'board', 'compare'].includes(b.type)) notes.push(`${b.type} screen: no free phrase in the ${s.type} scene, so it is not shown`)
+    }
     s.beats = beats.map((b, k) => {
       const { li, ci, frac, partCues, at, ...rest } = b
       const cue = li != null ? `beat-${k}` : null
@@ -611,6 +792,19 @@ export function sceneLines(type, view, hook = hookFor(view)) {
   return generatedLines(type, view, corpus, { hook }).map((l) => ({ text: l.text, priority: l.priority, item: l.item ?? null }))
 }
 
+/** The figure a stat hook opens on and the figure the story ends up at: { before, after, metricId } or null. */
+export function hookPayoff(view, hook) {
+  const id = hook?.stat?.metricId
+  const M = byIdOf(view.metrics)
+  const start = M[id]
+  if (!start) return null
+  for (const m of view.metrics) {
+    if (m.pair?.before === id && M[m.pair.after]) return { before: start.display, after: M[m.pair.after].display, metricId: m.id }
+    if (m.baseline?.display && m.after?.display && (m.id === id || m.baseline.display === start.display)) return { before: m.baseline.display, after: m.after.display, metricId: m.id }
+  }
+  return null
+}
+
 /**
  * Scenes for the executive cut. Options: { maxWords, targetSeconds } (the budget; optional material is dropped in
  * priority order until both hold). Returns { scenes, words, estSeconds, dropped, notes, voice, speed, tier, marker, hook }.
@@ -622,7 +816,8 @@ export function buildScript(view, { maxWords = BUDGET.maxWords, targetSeconds = 
   const hook = hookFor(view)
   notes.push(...hook.notes)
   const pace = paceFor(v.pace)
-  const ctx = { hook, rules, speed: v.speed ?? pace.speed, gap: pace.gap, hold: pace.hold, quoteWords: pace.quoteWords, artifacts: [...(v.artifacts ?? [])] }
+  // composite: the narrated cut builds richer screens (a method path, a Before | Now board, a results board).
+  const ctx = { hook, rules, speed: v.speed ?? pace.speed, gap: pace.gap, hold: pace.hold, quoteWords: pace.quoteWords, artifacts: [...(v.artifacts ?? [])], composite: true, said: [] }
   const corpus = JSON.stringify([view.summary, view.challenge, view.before, view.approach, view.unlocks, view.results.summary, view.powerOfCi, view.next])
   const authored = (v.script ?? []).filter((s) => s && s.scene)
   let scenes
@@ -651,11 +846,20 @@ export function buildScript(view, { maxWords = BUDGET.maxWords, targetSeconds = 
     }
     for (const s of scenes) if (s.type === 'clip' && s.authoredLines?.length) notes.push(`script scene 'clip' has narration lines; the clip plays its own audio, so they were not used`)
   } else {
-    scenes = ORDER.map((type) => {
+    // The storyline: each scene says only what the scenes before it have not (said grows as scenes are written), and
+    // artifacts placed in a folded scene show in the scene it folds into.
+    ctx.artifacts = ctx.artifacts.map((a) => (FOLDED[a.scene] ? { ...a, scene: FOLDED[a.scene] } : a))
+    scenes = STORYLINE.map((type) => {
       const data = sceneData(type, view)
       if (!data && !['hook', 'close'].includes(type)) return null
-      return { type, data, lines: generatedLines(type, view, corpus, ctx) }
-    }).filter((s) => s && (s.lines.length || ['hook', 'close', 'power'].includes(s.type)))
+      const lines = generatedLines(type, view, corpus, ctx)
+      ctx.said.push(...lines.map((l) => l.text))
+      return { type, data, lines }
+    }).filter((s) => s && (s.lines.length || ['hook', 'close'].includes(s.type)))
+    // The hook's figure needs its answer: a hook on where the work started ("84 days") should hear where it ended up.
+    const payoff = hookPayoff(view, hook)
+    const results = scenes.find((s) => s.type === 'results')
+    if (payoff && !(results?.lines ?? []).some((l) => hasFigure(l.text, payoff.after))) notes.push(`hook: it opens on ${payoff.before}, but the results never say where that ended up (${payoff.after}); add a results summary sentence with both ("... ${payoff.after} instead of ${payoff.before}")`)
   }
 
   // Real clips: one that carries the opening quote replaces the narrated quote scene; others follow the results.
@@ -667,7 +871,7 @@ export function buildScript(view, { maxWords = BUDGET.maxWords, targetSeconds = 
     const c = clipScene(view, m, notes)
     if (!c) continue
     const qi = scenes.findIndex((s) => s.type === 'quote')
-    const covers = qi >= 0 && view.quotes.opening && (c.data.quoteId === view.quotes.opening.id || (c.data.transcript && norm(c.data.transcript).includes(norm(view.quotes.opening.text))))
+    const covers = qi >= 0 && view.quotes.video && (c.data.quoteId === view.quotes.video.id || (c.data.transcript && norm(c.data.transcript).includes(norm(view.quotes.video.text))))
     if (covers) scenes.splice(qi, 1, c)
     else {
       const ri = scenes.findIndex((s) => s.type === 'results')

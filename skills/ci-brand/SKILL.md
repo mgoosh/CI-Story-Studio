@@ -23,7 +23,9 @@ framework) and from PPTX Builder's design system. Machine-readable values live i
 7. **The power of CI**: one to three lessons, each a bold lead sentence plus one supporting sentence.
 8. **What it means for you**: the angle for the audience (EBC Chief AI Officer, Frontier Co customer, or Microsoft CVP)
    and one question to open the conversation.
-9. **Quotes**: an opening and a closing voice, attributed by name internally and by role externally.
+9. **Quotes**: a voice that says what changed, what it meant or what was learned (an impact or learning quote),
+   attributed by name internally and by role externally. Never generic praise ("great job, team") and never the
+   problem restated as a testimonial; when no quote says what changed, the story runs without one.
 10. **The CI lesson**: one sentence another team could apply ("Fix the process, not just the product. Observe real
     user journeys, right-size governance, then pilot, measure and scale."). It closes every format.
 
@@ -80,7 +82,11 @@ and the email keep the sunset art until a theme is chosen. Preview with `build <
 - Process, not people: describe the state of the work, never blame a person or team.
 - No AI tells: no "side quest", "here are three things", "game changer", "delve", "seamless" or "unlock the power";
   Gate A warns on them. Say what happened in the team's own terms.
-- On screen, one idea at a time: about 5-12 words per card in video; the full sentence belongs in the narration.
+- On screen, one idea at a time: about 5-12 words per card in video; the full sentence belongs in the narration. A
+  screen that builds (a method path, a Before | Now board, a results board) adds one idea at a time as the narration
+  reaches it, and every screen shows what the narration is saying.
+- Tell it once: each fact is said once, outcome first, and the event (kaizen, workshop) gets one sentence. A video runs
+  as long as its story needs, up to two minutes.
 - Never use em dashes, en dashes or arrow characters; use commas, colons or parentheses. Write ranges as 20-30.
 - Metric forms: 60%, >60%, 70%+, ~3 days, 5x, 6 weeks, 1.1 GW, 25K+. Spell out small counts in prose ("four teams").
 - Every number traces to a source. Cost figures never go external; external numbers use approved rounded forms.

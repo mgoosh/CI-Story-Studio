@@ -462,6 +462,194 @@
     }
   }
 
+  // ---------- composite screens: one screen that builds part by part as the narration reaches each part ----------
+  // b.partTimes[j] is when part j appears (resolved from the script's cues); without one, parts share the beat's time.
+  const partTime = (b, j, n, t0, t1) => b.partTimes?.[j] ?? t0 + j * Math.max(0.6, (t1 - t0 - 1) / Math.max(1, n))
+  // One font size for a set of boxes (rows or tiles read as one table); true when they all fit.
+  const fitAll = (els, lo, hi, ok) => {
+    fitSize((v) => els.forEach((x) => (x.style.fontSize = `${v}px`)), lo, hi, ok)
+    return ok()
+  }
+
+  // The CI method path: every step on one line, each lit in turn, with the lit step's detail in a card below it.
+  BEAT.path = (b, S, c) => {
+    const e = el('div', 'beat pa')
+    const n = b.steps.length
+    const xs = b.steps.map((_, j) => (n === 1 ? 960 : 300 + (j * 1320) / (n - 1)))
+    const track = el('div', 'pa-track', e)
+    Object.assign(track.style, { left: `${xs[0]}px`, width: `${Math.max(0, xs[n - 1] - xs[0])}px` })
+    const done = el('div', 'pa-done', e)
+    Object.assign(done.style, { left: `${xs[0]}px`, width: `${Math.max(0, xs[n - 1] - xs[0])}px` })
+    const colW = n === 1 ? 600 : Math.min(420, 1320 / (n - 1) - 24)
+    const steps = b.steps.map((s, j) => {
+      const badge = el('div', 'pa-badge', e)
+      badge.style.left = `${xs[j]}px`
+      badge.innerHTML = icon(METHOD_ICON[s.key] ?? 'check')
+      const lit = el('div', 'pa-lit', badge)
+      lit.innerHTML = icon(METHOD_ICON[s.key] ?? 'check')
+      const name = tx('div', 'pa-name display', e, s.name, `${W(S, c.i, 'steps')}[${j}].name`)
+      Object.assign(name.style, { left: `${xs[j] - colW / 2}px`, width: `${colW}px` })
+      const card = s.text ? el('div', 'pa-card', e) : null
+      const text = card ? tx('div', 'pa-text', card, s.text, `${W(S, c.i, 'steps')}[${j}].text`, 20) : null
+      return { badge, lit, name, card, text }
+    })
+    return {
+      el: e,
+      fit() {
+        const names = steps.map((s) => s.name)
+        warnIf(!fitAll(names, 28, 44, () => names.every((x) => x.scrollWidth <= x.clientWidth + 1 && x.scrollHeight <= x.clientHeight + 1)), `${S.id}: method names overflow`)
+        steps.forEach((s, j) => {
+          if (!s.card) return
+          const left = clamp(xs[j] - 400, 120, 1800 - 800)
+          s.card.style.left = `${left}px`
+          s.card.style.setProperty('--nx', `${xs[j] - left}px`)
+        })
+        const cards = steps.filter((s) => s.card)
+        if (cards.length) warnIf(!fitAll(cards.map((s) => s.text), 28, 40, () => cards.every((s) => s.card.scrollHeight <= s.card.clientHeight + 1)), `${S.id}: method detail overflows`)
+      },
+      anim(t, t0, t1) {
+        fadeUp(track, t, t0, { y: 0, d: 0.4 })
+        const times = steps.map((_, j) => partTime(b, j, n, t0, t1))
+        let reached = -1
+        steps.forEach((s, j) => {
+          const tp = times[j]
+          fadeUp(s.badge, t, t0 + 0.05 + j * 0.06, { y: 14, d: 0.4 })
+          fadeUp(s.name, t, t0 + 0.12 + j * 0.06, { y: 10, d: 0.4 })
+          pop(s.lit, t, tp, { d: 0.6, s0: 0.7 })
+          s.name.classList.toggle('on', t >= tp)
+          if (t >= tp) reached = j
+          if (s.card) {
+            // In when its step lights, out when the next one does.
+            const next = j + 1 < n ? times[j + 1] : Infinity
+            const a = clamp(Math.min(easeOut(prog(t, tp + 0.15, 0.4)), 1 - easeOut(prog(t, next - 0.1, 0.25))))
+            s.card.style.opacity = a.toFixed(4)
+            s.card.style.transform = `translateY(${((1 - a) * 16).toFixed(2)}px)`
+          }
+        })
+        const k = Math.max(0, reached)
+        const span = xs[n - 1] - xs[0]
+        const p = reached < 0 ? 0 : span ? (lerp(k ? xs[k - 1] : xs[0], xs[k], ease(prog(t, times[k], 0.5))) - xs[0]) / span : 1
+        done.style.transform = `scaleX(${p.toFixed(4)})`
+      },
+    }
+  }
+
+  // What changed: Before | Now rows, each added as the narration reaches it.
+  BEAT.changes = (b, S, c) => {
+    const e = el('div', 'beat cg')
+    const n = b.rows.length
+    const gapY = 18
+    const h = Math.min(170, (612 - gapY * (n - 1)) / n)
+    // Rows sit centered between the chapter label and the captions; the column heads sit just above them.
+    const top = 268 + (612 - (n * h + gapY * (n - 1))) / 2
+    const heads = el('div', 'cg-heads', e)
+    heads.style.top = `${top - 90}px`
+    const hb = tx('div', 'cg-head before', heads, b.heads[0], `${W(S, c.i, 'heads')}[0]`)
+    const hn = tx('div', 'cg-head now', heads, b.heads[1], `${W(S, c.i, 'heads')}[1]`)
+    const rows = b.rows.map((r, j) => {
+      const row = el('div', 'cg-row', e)
+      Object.assign(row.style, { top: `${top + j * (h + gapY)}px`, height: `${h}px` })
+      const bc = el('div', 'cg-cell before', row)
+      const bt = tx('div', 'cg-text', bc, r.before, `${W(S, c.i, 'rows')}[${j}].before`, true)
+      el('i', '', el('div', 'cg-chev', row))
+      const nc = el('div', 'cg-cell now', row)
+      const nt = tx('div', 'cg-text display', nc, r.now, `${W(S, c.i, 'rows')}[${j}].now`, true)
+      return { row, bc, nc, bt, nt }
+    })
+    return {
+      el: e,
+      fit() {
+        const texts = rows.flatMap((r) => [r.bt, r.nt])
+        warnIf(!fitAll(texts, 24, 44, () => rows.every((r) => [r.bc, r.nc].every((x) => x.scrollHeight <= x.clientHeight + 1 && x.scrollWidth <= x.clientWidth + 1))), `${S.id}: a Before | Now row overflows`)
+      },
+      anim(t, t0, t1) {
+        fadeUp(hb, t, t0 + 0.05, { y: -10, d: 0.4 })
+        fadeUp(hn, t, t0 + 0.12, { y: -10, d: 0.4 })
+        rows.forEach((r, j) => {
+          const tp = partTime(b, j, n, t0, t1)
+          fadeUp(r.bc, t, tp, { x: -30, y: 0, d: 0.45 })
+          fadeUp(r.row.querySelector('.cg-chev'), t, tp + 0.2, { x: -12, y: 0, d: 0.35 })
+          fadeUp(r.nc, t, tp + 0.35, { x: 30, y: 0, d: 0.5 })
+        })
+      },
+    }
+  }
+
+  // The results board: every hero result on one screen, each lit as the narration says it.
+  BEAT.board = (b, S, c) => {
+    const e = el('div', 'beat bd')
+    const n = b.tiles.length
+    const gapX = 40
+    const w = (1680 - gapX * (n - 1)) / n
+    const tiles = b.tiles.map((x, j) => {
+      const slot = el('div', 'bd-slot', e)
+      Object.assign(slot.style, { left: `${120 + j * (w + gapX)}px`, width: `${w}px` })
+      const tile = el('div', 'bd-tile', slot)
+      const num = tx('div', 'bd-num display', tile, x.display, `${W(S, c.i, 'tiles')}[${j}].display`)
+      const label = tx('div', 'bd-label', tile, x.label, `${W(S, c.i, 'tiles')}[${j}].label`, true)
+      return { slot, tile, num, label, count: counterOf(x.display) }
+    })
+    const src = b.source ? tx('div', 'bd-src', e, b.source, W(S, c.i, 'source')) : null
+    return {
+      el: e,
+      fit() {
+        warnIf(!fitAll(tiles.map((x) => x.num), 80, 190, () => tiles.every((x) => rangeWidth(x.num) <= w - 70)), `${S.id}: a result figure is too wide`)
+        const labels = tiles.map((x) => x.label)
+        warnIf(!fitAll(labels, 26, 42, () => labels.every((x) => x.scrollHeight <= x.clientHeight + 1 && x.scrollWidth <= x.clientWidth + 1)), `${S.id}: a result label overflows`)
+        if (src) fitText(src, 16, 22, `${S.id}: source line`, () => src.scrollWidth <= src.clientWidth + 1)
+      },
+      anim(t, t0, t1) {
+        tiles.forEach((x, j) => {
+          const tp = partTime(b, j, n, t0, t1)
+          fadeUp(x.slot, t, t0 + j * 0.06, { y: 16, d: 0.4 })
+          pop(x.tile, t, tp, { d: 0.6, s0: 0.82 })
+          if (x.count) x.num.textContent = t >= tp ? x.count(easeOut(prog(t, tp + 0.05, 0.9))) : x.count(0)
+          fadeUp(x.label, t, tp + 0.25, { y: 14, d: 0.45 })
+        })
+        fadeUp(src, t, partTime(b, 0, n, t0, t1) + 0.6, { y: 0, d: 0.5 })
+      },
+    }
+  }
+
+  // Before and after as two bars, with the change as a badge: the answer to a hook that opened on the before figure.
+  BEAT.compare = (b, S, c) => {
+    const e = el('div', 'beat cp')
+    const maxV = Math.max(b.before.value, b.after.value)
+    const barW = (v) => Math.max(70, (760 * v) / maxV)
+    const bars = [b.before, b.after].map((x, j) => {
+      const row = el('div', `cp-row ${j ? 'now' : 'before'}`, e)
+      row.style.top = `${j ? 540 : 290}px`
+      const label = tx('div', 'cp-label', row, x.label, W(S, c.i, `${j ? 'after' : 'before'}.label`))
+      const bar = el('div', 'cp-bar', row)
+      bar.style.width = `${barW(x.value)}px`
+      const value = tx('div', 'cp-value display', row, x.display, W(S, c.i, `${j ? 'after' : 'before'}.display`))
+      value.style.left = `${250 + barW(x.value) + 28}px`
+      return { row, label, bar, value }
+    })
+    const badge = el('div', 'cp-badge', e)
+    const bnum = tx('div', 'cp-bnum display', badge, b.badge.display, W(S, c.i, 'badge.display'))
+    const blabel = b.badge.label ? tx('div', 'cp-blabel', e, b.badge.label, W(S, c.i, 'badge.label'), true) : null
+    return {
+      el: e,
+      fit() {
+        bars.forEach((x) => fitText(x.value, 48, 84, `${S.id}: comparison figure`, () => x.value.scrollWidth <= x.value.clientWidth + 1))
+        fitText(bnum, 56, 112, `${S.id}: change badge`, () => rangeWidth(bnum) <= 236)
+        if (blabel) fitText(blabel, 26, 38, `${S.id}: change label`, () => blabel.scrollHeight <= blabel.clientHeight + 1)
+      },
+      anim(t, t0, t1) {
+        bars.forEach((x, j) => {
+          const tp = partTime(b, j, 2, t0, t1)
+          fadeUp(x.label, t, tp, { y: 0, x: -20, d: 0.4 })
+          sweep(x.bar, t, tp + 0.1, 0.8)
+          fadeUp(x.value, t, tp + 0.7, { y: 0, x: -16, d: 0.4 })
+        })
+        const tb = partTime(b, 1, 2, t0, t1) + 0.3
+        pop(badge, t, tb, { d: 0.6, s0: 0.7 })
+        fadeUp(blabel, t, tb + 0.2, { y: 14, d: 0.45 })
+      },
+    }
+  }
+
   // Where the take goes for a beat's layout: a frame the encoder composites the take into (or, for a voice-only take,
   // a waveform card), with the name and role under the speaker.
   const PRESENTER_LAYOUTS = ['hook', 'speaker', 'split-L', 'split-R', 'inset']
@@ -798,6 +986,9 @@
         const t0 = i === 0 ? S.start : b.t
         const t1 = views[i + 1]?.b.t ?? S.end
         out.push({ t: t0 + Math.min(2.2, (t1 - t0) * 0.7), label: `${S.id} ${i + 1} ${b.type}` })
+        // A composite screen builds: show it complete too.
+        const built = b.partTimes?.length > 1 ? Math.max(...b.partTimes.filter((x) => x != null)) + 1.2 : null
+        if (built != null && built < t1 - 0.2 && built > t0 + 2.6) out.push({ t: built, label: `${S.id} ${i + 1} ${b.type} (built)` })
       })
     }
     return out.map((s) => ({ ...s, t: Math.round(s.t * 30) / 30 }))

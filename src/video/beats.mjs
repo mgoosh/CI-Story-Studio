@@ -20,6 +20,15 @@ export const LABEL = {
   externalSource: 'Source: Microsoft internal data',
   quote: 'In their words',
   ownWords: 'In their own words',
+  before: 'Before',
+  now: 'Now',
+}
+
+const escapeFig = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+/** Whether a text says a figure as written: "3" in "3 handoffs", not in "35+", "2.3x", "3.5", "3,000", "3-day" or "2026". */
+export function hasFigure(text, display) {
+  if (!display) return false
+  return new RegExp(`(?<![\\w.])${escapeFig(String(display))}(?![\\w%-]|[.,]\\d)`).test(String(text ?? ''))
 }
 
 // ---------- text similarity ----------
@@ -33,6 +42,9 @@ function stem(w) {
   if (/\d/.test(w)) return w
   let s = w
   if (s.length > 5 && s.endsWith('ies')) return `${s.slice(0, -3)}y`
+  // "leadership" and "leaders", "approval" and "approved" name the same thing.
+  if (s.length > 7 && /ships?$/.test(s)) return s.replace(/ships?$/, '')
+  if (s.length > 6 && /vals?$/.test(s)) return s.replace(/als?$/, '')
   if (s.length > 5 && s.endsWith('ing')) s = s.slice(0, -3)
   else if (s.length > 4 && s.endsWith('ed')) s = s.slice(0, -2)
   else if (s.length > 4 && /(ss|x|ch|sh)es$/.test(s)) return s.slice(0, -2)
@@ -170,13 +182,31 @@ export function slotsOf(lines, dur, gap = 0.32) {
   return { slots, end: Math.max(0, t - gap) }
 }
 
-const norm = (s) => squash(s).toLowerCase()
+const norm = (s) => squash(s).toLowerCase().replace(/[.,;:!?]+$/, '')
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+// A part that opens on one of these sets up the sentence ("When demand grows,", "With security, legal and product
+// teams,"); a part that ends in a comma before "so", "and" or "but" is a whole clause and can stand as a card.
+const LEAD_IN = /^(when|while|if|as|after|before|since|although|though|because|with|without|in|on|at|for|by|to|from|during|once|until|unless|whether)$/i
+const JOINS = /^(so|and|but|yet|which|then)$/i
+/** The card for screen part i of a line's parts: the part, trimmed, when it reads on its own; else null. */
+function clauseCard(parts, i) {
+  const p = parts[i]
+  if (!p) return null
+  if (/[,;:]$/.test(p)) {
+    const next = parts[i + 1]
+    if (LEAD_IN.test(p.split(' ')[0]) || !next || !JOINS.test(next.split(' ')[0])) return null
+  }
+  const card = (p.charAt(0).toUpperCase() + p.slice(1)).replace(/[.,;:]$/, '')
+  return screenWords(card) >= 4 && !CONJ.test(p.split(' ')[0]) ? card : null
+}
 
 /**
  * Place a scene's beats on its caption phrases.
- * items: { byItem: [beat] (a line with `item` i shows byItem[i]), anchored: [{ beat, needle } | { beat, cue }],
- *          methods: [{ beat, keys }], pool: [statement beats, in order], artifacts: [beat], fill: true }
+ * items: { composites: [{ beat, start: { li }, parts: [part], until }], byItem: [beat] (a line with `item` i shows
+ *          byItem[i]), anchored: [{ beat, needle } | { beat, cue }], methods: [{ beat, keys }], pool: [statement beats,
+ *          in order], artifacts: [beat], fill: true }
+ *   A composite part is { li, ci?, frac? } (a position), { needle } (a figure the narration says), { re } (a pattern
+ *   it says) or null (evenly between its neighbors).
  * Returns { beats: [{ ...beat, li, ci }] in time order, unplaced: [beat] }.
  */
 export function planBeats(lines, items, { dur, gap = 0.32, hold = HOLD } = {}) {
@@ -185,6 +215,9 @@ export function planBeats(lines, items, { dur, gap = 0.32, hold = HOLD } = {}) {
   const usedItems = new Set()
   const shown = new Set()
   const unplaced = []
+  // Slots a composite screen holds while it builds: nothing else may cut in, and they are not beats of their own.
+  const RESERVED = { type: 'reserved' }
+  const isBeat = (b) => b && b !== RESERVED
   const free = (k) => k >= 0 && k < slots.length && !taken[k]
   const slotAt = (li, ci) => slots.findIndex((s) => s.li === li && s.ci === ci)
   const nextFree = (k, li = null) => {
@@ -199,6 +232,63 @@ export function planBeats(lines, items, { dur, gap = 0.32, hold = HOLD } = {}) {
     return true
   }
   const isUsed = (b) => (b.item != null && usedItems.has(`${b.type}:${b.item}`)) || (b.text && shown.has(norm(b.text)))
+
+  // 0. Composite screens build over several phrases (a method path, a Before | Now board, a results board, a
+  //    comparison): each opens on its start line, shows part j as the narration reaches it, and holds the screen until
+  //    its last part has been up hold.min, so nothing else cuts in. Parts with nothing to wait for share the time
+  //    between their neighbors.
+  const posAt = (t) => {
+    let k = 0
+    for (let j = 0; j < slots.length; j++) if (slots[j].t <= t + 1e-6) k = j
+    const s = slots[k]
+    return { li: s.li, ci: s.ci, frac: Math.round(Math.max(0, Math.min(0.9, (t - s.t) / Math.max(0.01, s.d))) * 1000) / 1000 }
+  }
+  const lineEnd = (li) => {
+    const own = slots.filter((s) => s.li === li)
+    return own.length ? own.at(-1).t + own.at(-1).d : end
+  }
+  for (const c of items.composites ?? []) {
+    const li0 = c.start?.li ?? 0
+    const k0 = slotAt(li0, 0)
+    // A composite that opens where an earlier one is still holding cuts that hold short: its own lines come first.
+    if (k0 >= 0 && taken[k0] === RESERVED) for (let j = k0; j < slots.length && taken[j] === RESERVED; j++) taken[j] = null
+    const k = free(k0) ? k0 : nextFree(k0, li0)
+    if (k < 0) { unplaced.push(c.beat); continue }
+    const t0 = slots[k].t
+    const t1 = Math.max(t0 + 0.5, lineEnd(c.until ?? slots[k].li))
+    const times = c.parts.map((p) => {
+      if (!p) return null
+      if (p.li != null) {
+        const j = slotAt(p.li, p.ci ?? 0)
+        return j < 0 ? null : Math.max(t0, slots[j].t + (p.frac ?? 0) * slots[j].d)
+      }
+      for (let j = k; j < slots.length; j++) {
+        const s = slots[j]
+        const at = p.re ? s.text.search(p.re) : p.needle && hasFigure(s.text, p.needle) ? s.text.indexOf(p.needle) : -1
+        if (at >= 0) return Math.max(t0, s.t + (at / Math.max(1, s.text.length)) * s.d)
+      }
+      return null
+    })
+    // A sequence (the method path) lights in order: when the narration names its steps out of order, they share the
+    // time evenly instead.
+    const named = times.filter((x) => x != null)
+    if (c.sequence && named.some((x, j) => j && x < named[j - 1])) times.fill(null)
+    if (times.length && times[0] == null) times[0] = t0
+    for (let j = 1; j < times.length; j++) {
+      if (times[j] != null) continue
+      let m = j
+      while (m < times.length && times[m] == null) m++
+      const ta = times[j - 1]
+      const tb = m < times.length ? times[m] : Math.max(ta, t1)
+      for (let x = j; x < m; x++) times[x] = ta + ((tb - ta) * (x - j + 1)) / (m - j + 1)
+    }
+    // Parts land at least 0.6 s apart, in the order they are said.
+    const order = times.map((_, j) => j).sort((a, b) => times[a] - times[b] || a - b)
+    for (let x = 1; x < order.length; x++) times[order[x]] = Math.max(times[order[x]], times[order[x - 1]] + 0.6)
+    put(k, { ...c.beat, partCues: times.map(posAt) })
+    const until = Math.max(t0, ...times) + hold.min
+    for (let j = k + 1; j < slots.length && slots[j].t < until; j++) if (free(j)) taken[j] = RESERVED
+  }
 
   // 1. A line that narrates one item (a point, an unlock, a CI pillar) shows that item.
   lines.forEach((l, li) => {
@@ -220,112 +310,113 @@ export function planBeats(lines, items, { dur, gap = 0.32, hold = HOLD } = {}) {
     else unplaced.push(a.beat)
   }
 
-  // 3. Method steps follow the narration's mention of each method, in order.
+  // 3. Method steps appear when the narration names their method (in the order it names them); a method it never
+  //    names gets no screen of its own (the path still shows it as a step).
   if (items.methods?.length) {
-    const placed = []
-    let after = 0
-    items.methods.forEach((m, i) => {
+    const named = items.methods.map((m, i) => {
       const re = m.keys.length ? new RegExp(`\\b(${m.keys.map(escapeRe).join('|')})`, 'i') : null
-      const k = re ? slots.findIndex((s, j) => j >= after && free(j) && re.test(s.text)) : -1
-      placed[i] = k >= 0 && put(k, m.beat) ? k : null
-      if (placed[i] != null) after = placed[i] + 1
-    })
-    items.methods.forEach((m, i) => {
-      if (placed[i] != null) return
-      const lo = (placed.slice(0, i).filter((x) => x != null).at(-1) ?? -1) + 1
-      const hi = placed.slice(i + 1).find((x) => x != null) ?? slots.length
-      const cands = []
-      for (let j = lo; j < hi; j++) if (free(j)) cands.push(j)
-      if (!cands.length) { unplaced.push(m.beat); return }
-      const want = lo === 0 && i === 0 ? 0 : (slots[Math.max(0, lo - 1)].t + (hi < slots.length ? slots[hi].t : end)) / 2
-      cands.sort((x, y) => Math.abs(slots[x].t - want) - Math.abs(slots[y].t - want))
-      placed[i] = cands[0]
-      put(cands[0], m.beat)
-    })
-    // The path opens on the first step.
-    if (placed[0] != null && placed[0] > 0 && free(0) && slots[placed[0]].li === 0) {
-      taken[0] = taken[placed[0]]
-      taken[placed[0]] = null
+      return { m, i, k: re ? slots.findIndex((s) => re.test(s.text)) : -1 }
+    }).filter((x) => x.k >= 0).sort((a, b) => a.k - b.k || a.i - b.i)
+    const placed = []
+    for (const x of named) {
+      const k = free(x.k) ? x.k : nextFree(x.k, slots[x.k].li)
+      if (k >= 0 && put(k, x.m.beat)) placed.push(k)
+    }
+    // The path opens on the first step it shows.
+    const first = placed.length ? Math.min(...placed) : null
+    if (first != null && first > 0 && free(0) && slots[first].li === 0) {
+      taken[0] = taken[first]
+      taken[first] = null
     }
   }
 
-  // 4. Statements go where the narration covers them best: on a phrase that shares their words, or at the start of a
-  //    line that covers most of them.
+  // 4. Statements go where the narration covers them: on a phrase that shares their words, or at the start of a line
+  //    that covers most of them. A statement the narration does not say is never shown.
   const pool = (items.pool ?? []).filter((b) => !isUsed(b))
   const pairs = []
   pool.forEach((b, i) => slots.forEach((s, k) => {
     const cc = coverage(b.text, s.text)
     const lc = coverage(b.text, s.line)
-    if (cc < 0.25 && !(s.lineStart && lc >= 0.6)) return
+    if (cc < 0.3 && !(s.lineStart && lc >= 0.6)) return
     pairs.push({ i, k, score: 0.6 * cc + 0.4 * lc + (s.lineStart ? 0.02 : 0) })
   }))
   pairs.sort((a, b) => b.score - a.score)
   for (const p of pairs) if (!isUsed(pool[p.i]) && free(p.k)) put(p.k, pool[p.i])
-  const nextPool = () => pool.find((b) => !isUsed(b)) ?? null
 
   // 5. The scene opens on a beat: the first one when it is only a short phrase away, else a statement the opening line
-  //    says, else the opening line's own words. An unrelated statement would contradict the narration.
+  //    says, else the opening line's own words (its main clause when it opens on a lead-in: "When demand outgrows
+  //    the power in a region, | the region turns hot..."). An unrelated statement would contradict the narration.
   const opening = () => {
     const line = slots[0].line
     const best = pool.filter((b) => !isUsed(b)).map((b) => ({ b, c: coverage(b.text, line) })).sort((x, y) => y.c - x.c)[0]
     if (best && best.c >= 0.5) return best.b
-    const own = screenParts(line)[0]
-    return own && screenWords(own) >= 4 && !shown.has(norm(own)) ? { type: 'statement', text: own } : nextPool()
+    const parts = screenParts(line)
+    let own = clauseCard(parts, 0)
+    if (!own && /,$/.test(parts[0] ?? '') && parts[1] && !LIST_REST.test(parts[1])) own = clauseCard(parts, 1)
+    return own && !shown.has(norm(own)) ? { type: 'statement', text: own } : null
   }
   if (slots.length && free(0)) {
-    const first = taken.findIndex(Boolean)
+    const first = taken.findIndex(isBeat)
     const b = first > 0 && slots[first].t <= 2.2 ? null : opening()
     if (b) put(0, b)
-    else if (first > 0) { taken[0] = taken[first]; taken[first] = null }
+    // A composite opens where its narration starts; any other first beat moves up to open the scene.
+    else if (first > 0 && !taken[first].partCues) { taken[0] = taken[first]; taken[first] = null }
   }
 
-  // 6. Real artifacts follow the scene's first statement. At a calm pace (hold.thin) that statement keeps hold.min
-  //    first: the artifact takes the first phrase that late, in place of a later statement if it must.
+  // 6. Real artifacts show while the narration is about them: from the line that covers their caption, else after the
+  //    scene's first statement; never inside a composite screen or between two figures. At a calm pace (hold.thin) the
+  //    card before keeps hold.min first: the artifact takes the first phrase that late, in place of a later statement
+  //    if it must.
   for (const a of items.artifacts ?? []) {
-    const order = taken.map((b, k) => (b ? k : -1)).filter((k) => k >= 0)
-    const anchor = order.find((k) => taken[k].type === 'statement') ?? order[0] ?? -1
-    const nextBeat = order.find((k) => k > anchor) ?? slots.length
+    const order = taken.map((b, k) => (isBeat(b) ? k : -1)).filter((k) => k >= 0)
+    const figures = order.filter((k) => ['stat', 'metric'].includes(taken[k].type))
+    const between = (j) => figures.some((x) => x < j) && figures.some((x) => x > j)
+    const cap = a.media?.caption ?? ''
+    const said = cap ? lines.map((l, li) => ({ li, c: coverage(cap, l.text) })).filter((x) => x.c >= 0.3).sort((x, y) => y.c - x.c)[0] : null
+    const at = said ? slotAt(said.li, 0) : -1
+    const anchor = at >= 0 ? (order.filter((k) => k < at).at(-1) ?? -1) : (order.find((k) => taken[k].type === 'statement') ?? order[0] ?? -1)
+    const lo = Math.max(anchor + 1, at)
+    const nextBeat = taken.findIndex((b, x) => x >= lo && b)
     const t0 = anchor >= 0 ? slots[anchor].t : 0
     let k = -1
-    for (let j = anchor + 1; j < nextBeat; j++) if (free(j) && slots[j].t - t0 >= hold.min) { k = j; break }
+    for (let j = lo; j < (nextBeat < 0 ? slots.length : nextBeat); j++) if (free(j) && !between(j) && slots[j].t - t0 >= hold.min) { k = j; break }
     if (k < 0 && hold.thin) {
-      const hard = order.find((x) => x > anchor && taken[x].type !== 'statement') ?? slots.length
-      for (let j = anchor + 1; j < hard && k < 0; j++) {
-        if (slots[j].t - t0 < hold.min || !(free(j) || taken[j].type === 'statement')) continue
+      const hard = taken.findIndex((b, x) => x >= lo && b && (b === RESERVED || b.type !== 'statement'))
+      for (let j = lo; j < (hard < 0 ? slots.length : hard) && k < 0; j++) {
+        if (slots[j].t - t0 < hold.min || between(j) || !(free(j) || taken[j].type === 'statement')) continue
         taken[j] = null
         k = j
       }
     }
-    if (k < 0) k = nextFree(anchor + 1)
+    if (k < 0) for (let j = lo; j < slots.length && k < 0; j++) if (free(j) && !between(j)) k = j
     if (k < 0 || !put(k, a)) unplaced.push(a)
   }
 
-  // 7. Long holds take the next statement, a short narration sentence of their own, or the screen part of a long
-  //    sentence that starts on the phrase being said, unless it is a lead-in clause ending in a comma (as a card:
-  //    "Either a product gap or a legacy policy...").
+  // 7. Long holds take a short narration sentence of their own, or the screen part of a long sentence that starts on
+  //    the phrase being said, unless it is a lead-in clause ending in a comma (as a card: "Either a product gap or a
+  //    legacy policy..."). Never a point the narration is not saying.
   const partAt = (k) => {
     const s = slots[k]
     const from = s.line.indexOf(s.text)
     if (from < 0) return null
+    const parts = screenParts(s.line)
     let at = 0
-    let prev = null
-    for (const p of screenParts(s.line)) {
+    for (let i = 0; i < parts.length; i++) {
+      const p = parts[i]
       const pos = s.line.indexOf(p, at)
       if (pos < 0) continue
       at = pos + p.length
-      const before = prev
-      prev = p
-      if (pos !== from || /[,;:]$/.test(p)) continue
+      if (pos !== from) continue
       // The rest of a list ("security, | legal and product leaders...") would drop the first items and change the claim.
-      if (before && /,$/.test(before) && LIST_REST.test(p)) return null
-      const card = p.charAt(0).toUpperCase() + p.slice(1)
-      return screenWords(card) >= 4 && !CONJ.test(p.split(' ')[0]) && !shown.has(norm(card)) ? card : null
+      if (i && /,$/.test(parts[i - 1]) && LIST_REST.test(p)) return null
+      const card = clauseCard(parts, i)
+      return card && !shown.has(norm(card)) ? card : null
     }
     return null
   }
   if (items.fill !== false) {
     for (let guard = 0; guard < 40; guard++) {
-      const order = taken.map((b, k) => (b ? k : -1)).filter((k) => k >= 0)
+      const order = taken.map((b, k) => (isBeat(b) ? k : -1)).filter((k) => k >= 0)
       let did = false
       for (let j = 0; j < order.length && !did; j++) {
         const a = slots[order[j]].t
@@ -335,10 +426,8 @@ export function planBeats(lines, items, { dur, gap = 0.32, hold = HOLD } = {}) {
         const cands = slots.map((s, k) => ({ s, k })).filter(({ s, k }) => free(k) && s.t - a >= hold.min && z - s.t >= hold.min)
           .sort((x, y) => Math.abs(x.s.t - mid) - Math.abs(y.s.t - mid))
         if (!cands.length) continue
-        const b = nextPool()
-        if (b) { did = put(cands[0].k, b); continue }
         const short = cands.find(({ s }) => s.lineStart && screenWords(lines[s.li].text) <= SCREEN_WORDS && !shown.has(norm(lines[s.li].text)))
-        if (short) { did = put(short.k, { type: 'statement', text: lines[short.s.li].text }); continue }
+        if (short) { did = put(short.k, { type: 'statement', text: lines[short.s.li].text.replace(/\.$/, '') }); continue }
         const part = cands.map(({ k }) => ({ k, text: partAt(k) })).find((x) => x.text)
         if (part) did = put(part.k, { type: 'statement', text: part.text })
       }
@@ -350,7 +439,7 @@ export function planBeats(lines, items, { dur, gap = 0.32, hold = HOLD } = {}) {
   //    it within hold.min seconds (hold.artifact after a real artifact), or give way to the next card or the end of the
   //    scene that soon, is left out; the narration still says it. The opening card and every other kind of beat stay.
   if (hold.thin) {
-    const placed = () => taken.map((b, k) => (b ? k : -1)).filter((k) => k >= 0)
+    const placed = () => taken.map((b, k) => (isBeat(b) ? k : -1)).filter((k) => k >= 0)
     const first = placed()[0]
     const optional = (k) => k !== first && taken[k].type === 'statement'
     let last = null
@@ -366,6 +455,6 @@ export function planBeats(lines, items, { dur, gap = 0.32, hold = HOLD } = {}) {
     }
   }
 
-  const beats = taken.map((b, k) => (b ? { ...b, li: slots[k].li, ci: slots[k].ci, at: Math.round(slots[k].t * 100) / 100 } : null)).filter(Boolean)
+  const beats = taken.map((b, k) => (isBeat(b) ? { ...b, li: slots[k].li, ci: slots[k].ci, at: Math.round(slots[k].t * 100) / 100 } : null)).filter(Boolean)
   return { beats, unplaced, end }
 }

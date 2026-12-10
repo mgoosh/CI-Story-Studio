@@ -4,7 +4,7 @@ import { dirname, join, resolve } from 'node:path'
 import { C, F, copyright } from './lib/brand.mjs'
 import { SUSTAIN_DAYS, lintStory, readiness } from './lib/lint.mjs'
 import { LIBRARY, STORIES } from './lib/paths.mjs'
-import { baselineState, loadStory } from './lib/spec.mjs'
+import { baselineState, loadStory, quoteShown } from './lib/spec.mjs'
 import { strayFiles, unmanagedFiles } from './vetting/vet.mjs'
 
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -65,7 +65,7 @@ export function scanStories(dir = STORIES) {
           const latest = versions.at(-1)
           const m = JSON.parse(readFileSync(join(tdir, latest, 'manifest.json'), 'utf8'))
           const extra = unmanagedFiles(join(tdir, latest), m).length + strayFiles(tdir).length
-          builds[tier] = { version: latest, formats: Object.keys(m.formats).filter((f) => !m.formats[f].error), builtAt: m.builtAt, extra }
+          builds[tier] = { version: latest, formats: Object.keys(m.formats).filter((f) => !m.formats[f].error && !m.formats[f].skipped), builtAt: m.builtAt, extra }
         }
       }
       const s = loaded.spec
@@ -80,7 +80,7 @@ export function scanStories(dir = STORIES) {
         hero: r.views?.internal?.results.hero.map((m) => `${m.display} ${m.label}`) ?? [],
         gateA: r.errors.length ? `${r.errors.length} error(s)` : 'clean',
         builds, approval: s.approvals?.status ?? 'not-requested',
-        consent: (s.quotes ?? []).map((q) => `${q.speaker.name}: ${q.consent.external}`),
+        consent: (s.quotes ?? []).filter(quoteShown).map((q) => `${q.speaker.name}: ${q.consent.external}`),
         sources: (s.sources ?? []).map((x) => x.path).filter(Boolean),
       })
     } catch (e) {

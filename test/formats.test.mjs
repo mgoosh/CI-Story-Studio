@@ -1,13 +1,16 @@
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
-import { mkdtempSync, writeFileSync } from 'node:fs'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { slideArtifacts, slideData, slideTexts, storyDeckData } from '../src/deck/index.mjs'
+import { fileURLToPath } from 'node:url'
+import { notesFor, slideArtifacts, slideData, slideTexts, storyDeckData } from '../src/deck/index.mjs'
 import { emailContent, emailTexts } from '../src/email/index.mjs'
 import { sentences } from '../src/lib/fit.mjs'
 import { loadStory, viewFor } from '../src/lib/spec.mjs'
+import { buildModel } from '../src/onepager/model.mjs'
+import { buildScript } from '../src/video/script.mjs'
 import { untracedNumbers, vetBuild } from '../src/vetting/vet.mjs'
 
 const FIXTURE = new URL('../fixtures/contoso/story.yaml', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')
@@ -105,6 +108,24 @@ test('email variants follow the tier and report every visible string', () => {
   assert.ok(follow.includes(external.marker) && follow.includes('>65%') && !follow.includes('Adele'))
 })
 
+test('a quote kept as context (problem or praise) appears in no format, so a removed quote stays removed everywhere', () => {
+  // Power Harvesting v4: the one-pager dropped a problem quote, but the email still printed it.
+  const spec = { ...loaded.spec, quotes: loaded.spec.quotes.map((q) => ({ ...q, purpose: q.id === 'q-adele' ? 'problem' : 'praise' })) }
+  for (const tier of ['internal', 'external']) {
+    const view = viewFor({ ...loaded, spec }, tier)
+    assert.deepEqual([view.quotes.all, view.quotes.opening, view.quotes.closing, view.quotes.video], [[], null, null, null])
+    const deck = storyDeckData(view, 'ebc')
+    const shown = [
+      ...emailTexts(emailContent(view, tier === 'internal' ? 'cvp-fyi' : 'ebc-followup')).map((t) => t.text),
+      JSON.stringify(deck), ...notesFor(view, deck.slides, 'ebc'),
+      JSON.stringify(buildModel(view).model),
+      ...buildScript(view).scenes.flatMap((s) => s.lines.map((l) => l.text)),
+    ].join('\n')
+    for (const q of spec.quotes) assert.ok(!shown.includes(q.text.slice(0, 40)), `${tier}: ${q.id} appears`)
+    assert.ok(!buildScript(view).scenes.some((s) => s.type === 'quote'))
+  }
+})
+
 test('a brand theme swaps colors, gradients, art and slide roles, and the default theme stays exactly as it was', async () => {
   const brand = await import('../src/lib/brand.mjs')
   const before = { css: brand.cssVars(), slide: brand.slideColors(), hero: brand.brandArt('hero') }
@@ -131,6 +152,16 @@ test('the CI lesson closes the case slide, the story deck and the email in both 
   const none = { ...internal, lesson: null }
   assert.equal(slideData(none).lesson, null)
   assert.equal(storyDeckData(none, 'ebc').slides.at(-1).lesson, null)
+})
+
+test('without PPTX Builder the case slide is skipped with a note, and the build still succeeds', () => {
+  const out = mkdtempSync(join(tmpdir(), 'cz-noppt-'))
+  const root = fileURLToPath(new URL('..', import.meta.url))
+  const r = spawnSync(process.execPath, ['src/cli.mjs', 'build', FIXTURE, '--formats', 'slide', '--tier', 'internal', '--out', out], { cwd: root, env: { ...process.env, PPT_BUILDER_ROOT: join(out, 'missing') }, encoding: 'utf8' })
+  assert.equal(r.status, 0, r.stderr)
+  const m = JSON.parse(readFileSync(join(out, 'internal', 'v1', 'manifest.json'), 'utf8'))
+  assert.match(m.formats.slide.skipped, /^PPTX Builder is not installed/)
+  assert.match(readFileSync(join(out, 'internal', 'v1', 'vetting-report.txt'), 'utf8'), /0 error\(s\)[\s\S]*not built: PPTX Builder/)
 })
 
 test('metadata scrub removes people and tenant metadata but keeps a valid package', () => {

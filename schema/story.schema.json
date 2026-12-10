@@ -132,6 +132,18 @@
           "allOf": [{ "$ref": "#/$defs/tierText" }, { "if": { "type": "string" }, "then": { "minLength": 20, "maxLength": 200 }, "else": { "properties": { "text": { "minLength": 20, "maxLength": 200 } } } }],
           "description": "The CI lesson: one sentence the audience can apply elsewhere. Closes the case slide, story deck, one-pager, video and email. Gate A checks the rendered length (160)."
         },
+        "changes": {
+          "type": "array", "minItems": 2, "maxItems": 4,
+          "description": "What changed, as before and now pairs for the video's Before | Now board (one row per pair, each side 10 words or fewer on screen). Without it the video pairs before points with what was accomplished.",
+          "items": {
+            "type": "object", "required": ["before", "now"], "additionalProperties": false,
+            "properties": {
+              "before": { "type": "string", "maxLength": 90 },
+              "now": { "type": "string", "maxLength": 90 },
+              "tiers": { "type": "array", "items": { "enum": ["internal", "external"] } }
+            }
+          }
+        },
         "next": { "type": "string", "maxLength": 240 },
         "quotes": {
           "type": "object", "additionalProperties": false,
@@ -203,6 +215,7 @@
           },
           "external_attribution": { "type": "string", "description": "Role-only attribution for external use, e.g. 'Customer Zero program lead, Microsoft'." },
           "edited": { "type": "boolean", "description": "True when wording was tightened from the verbatim source (needs the speaker's OK)." },
+          "purpose": { "enum": ["impact", "learning", "problem", "praise"], "description": "What the quote does for the story. impact: what changed or what it meant; learning: an insight another team can use; problem: the pain before; praise: thanks or recognition. Only impact and learning quotes appear in outputs; problem and praise quotes stay in the spec as context. Gate A requires it." },
           "use": { "type": "array", "items": { "enum": ["opening", "closing", "video", "email", "deck"] } }
         }
       }

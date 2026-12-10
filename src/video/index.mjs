@@ -1,6 +1,7 @@
-// VIDEO format: a branded executive cut of about two minutes, generated from the tier view. It opens on a hook, plays
-// each CI scene as single-focus beats keyed to the narration, shows real artifacts from the work, and closes on the CI
-// lesson. Pipeline: script (CI-format scenes, word and time budget, beats) > narration (Kokoro, pause-snapped
+// VIDEO format: a branded executive cut of up to two minutes, as long as the story needs, generated from the tier
+// view. It opens on a hook, tells the story once (challenge, what the team did, what changed, results, an impact quote,
+// the CI lesson), plays each scene as screens keyed to the narration, shows real artifacts from the work, and closes on
+// the CI lesson. Pipeline: script (storyline, 2:00 cap, beats) > narration (Kokoro, pause-snapped
 // captions, per-line Whisper check) > stage render (pure frame(t), captioned and clean in one pass, real clips
 // composited) > assembly (clip audio mix, -16 LUFS, mux, SRT/VTT) > QA (Whisper on the final mix, loudness, pace,
 // stills and contact sheets).
@@ -26,8 +27,8 @@ const mmss = (s) => {
 }
 
 /**
- * Fit the script to the running-time window: narrate, measure, and adjust the time budget (the TTS cache makes
- * retries cheap). Keeps the longest cut that stays within BUDGET.maxSeconds.
+ * Narrate the script and keep it within BUDGET.maxSeconds: when the measured cut runs over, tighten the time budget and
+ * try again (the TTS cache makes retries cheap). A cut is never grown to fill time; it runs as long as the story needs.
  */
 async function fittedNarration(view, workDir, log) {
   let target = BUDGET.targetSeconds
@@ -38,13 +39,12 @@ async function fittedNarration(view, workDir, log) {
     const d = nar.timeline.duration
     tries.push({ script, nar, d, target })
     log(`  try ${k + 1}: ${script.words} words, ${d.toFixed(1)}s (budget ${target.toFixed(0)}s estimated)`)
-    if (d > BUDGET.maxSeconds - 1) target -= d - (BUDGET.maxSeconds - 5)
-    else if (d < 118 && script.dropped.length) target += Math.min(10, 124 - d)
-    else break
+    if (d <= BUDGET.maxSeconds) break
+    target -= d - (BUDGET.maxSeconds - 5)
     if (tries.some((x) => Math.abs(x.target - target) < 0.5)) break
   }
   const fits = tries.filter((x) => x.d <= BUDGET.maxSeconds)
-  const best = fits.length ? fits.reduce((a, b) => (b.d > a.d ? b : a)) : tries.reduce((a, b) => (b.d < a.d ? b : a))
+  const best = fits.length ? fits[0] : tries.reduce((a, b) => (b.d < a.d ? b : a))
   if (best !== tries.at(-1)) best.nar = await narrate(best.script, { workDir, log: () => {} })
   return best
 }
@@ -98,7 +98,7 @@ export async function build({ view, outDir, workDir, name, log = console.log, op
   log(describe(tl, nar.stats))
   notes.push(...script.notes)
   if (script.dropped.length) notes.push(`budget: dropped ${script.dropped.length} optional narration line(s) (${script.dropped.map((d) => d.id).join(', ')})`)
-  if (tl.duration < BUDGET.minSeconds || tl.duration > BUDGET.maxSeconds) notes.push(`running time ${mmss(tl.duration)} is outside the 1:45 to 2:15 window`)
+  if (tl.duration > BUDGET.maxSeconds) notes.push(`running time ${mmss(tl.duration)} is over ${mmss(BUDGET.maxSeconds)}: shorten the story's lines`)
   const beats = tl.scenes.reduce((n, s) => n + (s.beats?.length ?? 0), 0)
   Object.assign(report, { duration: tl.duration, words: script.words, wpm: nar.stats.wpm, paceProfile: script.pace?.name ?? null, speed: script.speed, hook: script.hook, beats, dropped: script.dropped, scenes: tl.scenes.map((s) => ({ id: s.id, start: s.start, end: s.end, beats: (s.beats ?? []).map((b) => ({ type: b.type, t: b.t })) })) })
   resolveArtifacts(tl, notes, log)

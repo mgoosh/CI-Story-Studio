@@ -43,8 +43,10 @@ story:
       - "TODO: the lived experience, in the practitioner's words"
   approach:
     heading: How CI transformed
+    # The video narrates only the first sentence: say what the team did and found, not the event's date, length or
+    # headcount (those can follow).
     summary:
-      - "TODO: what the CI team did, in two or three sentences."
+      - "TODO: what the team did and found, in two or three sentences (CI facilitates; the team redesigns)."
     methods:
       - { method: gemba, text: "TODO: what the gemba walk covered" }
       - { method: kaizen, text: "TODO: what the kaizen redesigned" }
@@ -54,6 +56,8 @@ story:
       - { title: "TODO: unlock", kind: ai, text: "TODO: what changed and why it mattered" }
   results:
     heading: Results
+    # When the video's hook opens on where the work started, say here where it ended up, with both figures:
+    # "By <month year> it took {{after-metric}} instead of {{before-metric}}."
     summary:
       - "TODO: the result in one or two sentences, with {{metric-id}} placeholders."
     hero_metrics: [metric-id]
@@ -67,6 +71,11 @@ story:
       - { lead: "TODO: lesson.", text: "TODO: why it worked", pillar: visible }
   # One sentence another team could apply; closes the case slide, deck, one-pager, video and email.
   lesson: "TODO: the CI lesson, e.g. Fix the process, not just the product."
+  # What changed, for the video's Before | Now board: two to four pairs from the before points and what was
+  # accomplished, each side 10 words or fewer.
+  changes:
+    - { before: "TODO: how it worked before", now: "TODO: how it works now" }
+    - { before: "TODO: how it worked before", now: "TODO: how it works now" }
   quotes: {}
 
 metrics:
@@ -82,6 +91,11 @@ metrics:
     # sustained: { since: 2026-03, through: 2026-09, source: { ref: src-main, locator: "trend chart" } }
     external: { allowed: false, fallback: "TODO: words used externally instead" }
 
+# Quotes, verbatim, each with a purpose: impact (what changed or what it meant) or learning (an insight another team
+# can use) appear in the formats; problem (the pain before) and praise (thanks) stay here as context only. No quote
+# that says what changed? Leave this empty: the formats run without one.
+#   - { id: q-name, text: "...", speaker: { name: "...", role: "..." }, source: { ref: src-main, locator: "..." },
+#       consent: { internal: pending, external: not-requested }, purpose: impact, use: [opening, video, email] }
 quotes: []
 
 entities:

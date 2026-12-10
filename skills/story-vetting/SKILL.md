@@ -10,7 +10,7 @@ description: "Use when preparing CI Story Studio outputs for any audience outsid
 | Tier | Who sees it | Rules |
 |---|---|---|
 | Internal | Microsoft employees (CVP FYI, internal reviews, practitioner-led conversations) | Exact sourced figures, real names, internal-only lines. Label the files General after delivery. |
-| External | Customers (EBC, Frontier Co), shown live or sent afterward | Only metrics with `external.allowed`, in their approved rounded form; no cost figures; people, teams and codenames replaced by role wording; quotes only with external consent; a person's photo, clip or audio only with media consent `granted` (other media `granted` or `not-needed`); contacts without email; document metadata scrubbed; "DRAFT, pending approval for external use" until `approvals.status: approved`. |
+| External | Customers (EBC, Frontier Co), shown live or sent afterward | Only metrics with `external.allowed`, in their approved rounded form; no cost figures; people, teams and codenames replaced by role wording; quotes only with external consent (and, in both tiers, only impact and learning quotes); a person's photo, clip or audio only with media consent `granted` (other media `granted` or `not-needed`); contacts without email; document metadata scrubbed; "DRAFT, pending approval for external use" until `approvals.status: approved`. |
 
 Shown live is not the same as distributed afterward. Default to no broad customer distribution; a file that is sent
 on has legs and needs the approver's sign-off first.
@@ -29,6 +29,7 @@ on has legs and needs the approver's sign-off first.
   - a name from `entities` in an external output;
   - a missing draft marker on an external draft;
   - a renderer that reported no strings (nothing could be checked).
+- A format the build skipped (the case slide and story deck without PPTX Builder) is listed as a note, not an error.
 - **Files the build did not make** are checked too: hand-made or copied-in files in a version folder, and stray files
   directly in `outputs\<tier>\`. Their text (pptx shapes, notes and alt text; docx; xlsx; pdf; html; eml; txt) gets the
   same checks. In the external tier a problem, or a file that cannot be read (a label-encrypted copy), is an error;

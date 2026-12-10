@@ -7,7 +7,7 @@ led the engagement approves its facts once; other audiences get variants of that
 
 | Format | Deliverables |
 |---|---|
-| Video | ~2 minute executive cut at a measured pace (hook first, one idea per screen, real artifacts) or a 60-90 second presenter cut; captioned and clean MP4, SRT and VTT |
+| Video | A narrated cut as long as the story needs, up to 2:00, told once (hook, challenge, what the team did, what changed, results, an impact quote, the CI lesson) with screens that build with the narration and real artifacts; or a 60-90 second presenter cut; captioned and clean MP4, SRT and VTT |
 | One-pager | CI front/back 8.5x11 success story, PDF and editable PowerPoint |
 | Case slide | One 16:9 slide for EBC, Frontier Co. and CVP decks: the challenge, what we did, the impact, and the CI lesson |
 | Email | Outlook draft (`.eml`, opens ready to send) and HTML preview: CVP FYI (internal), EBC follow-up (external) |
@@ -30,15 +30,28 @@ path to write elsewhere).
 ## Setup
 
 ```powershell
-git clone https://mgoosh@github.com/mgoosh/CI-Story-Studio.git C:\tools\ci-story-studio
+git clone https://github.com/mgoosh/CI-Story-Studio.git C:\tools\ci-story-studio
 cd C:\tools\ci-story-studio
 npm ci
 powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1
 ```
 
-`install.ps1` checks the prerequisites (Node 22+, ffmpeg, Chrome, Python with python-pptx, PowerPoint, PPTX Builder at
-`C:\tools\pptx-builder-agent`), installs the **CI Story Studio** agent and the `ci-brand` skill under
-`%USERPROFILE%\.copilot`, and creates the story library folder. Then pick the agent in a Copilot chat.
+`install.ps1` checks the prerequisites (Node 22+, ffmpeg, Chrome, Python with python-pptx, PowerPoint; PPTX Builder at
+`C:\tools\pptx-builder-agent` is optional: without it, builds skip the case slide and story deck), installs the
+**CI Story Studio** agent and the `ci-brand` skill under `%USERPROFILE%\.copilot`, and creates the story library
+folder. Then pick the agent in a Copilot chat.
+
+## Update
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File C:\tools\ci-story-studio\update.ps1
+```
+
+Or ask the agent to update CI Story Studio. The installed agent is a copy, so a `git pull` alone does not update it:
+`update.ps1` pulls the latest toolchain, runs `npm ci` when dependencies changed, installs the agent and skill again,
+and says when to open a new chat. Local edits to the toolchain are saved as a patch under `work\_local-changes` and
+stashed, and local commits are kept on a `local/<date>` branch, so nothing is lost. `update.ps1 -Check` only reports
+whether an update is waiting; the agent runs it at the start of a session.
 
 ## Workflow
 
@@ -52,6 +65,7 @@ node src/cli.mjs interview "<story.yaml>"             # 15-minute practitioner i
 node src/cli.mjs baseline "<story.yaml>"              # Gate A packet (HTML and PDF) for the engagement owner
 node src/cli.mjs approve-baseline "<story.yaml>" --by "<owner>"   # record the owner's approval; locks the facts
 node src/cli.mjs camera-script "<story.yaml>"         # 60-90 second presenter script for a human-led video
+node src/cli.mjs storyboard "<story.yaml>" --tier both   # the video as text in seconds: narration, screens, length, quote, editorial flags
 node src/cli.mjs build "<story.yaml>" --tier both     # standard package (one-pager, case slide, video), next version, Gate B/C report
 node src/cli.mjs build "<story.yaml>" --formats all --tier both   # every format (add email or deck on demand)
 node src/cli.mjs build "<story.yaml>" --variant frontier          # an audience variant of the approved story
@@ -65,6 +79,11 @@ Changing a figure, quote, artifact or source after the owner approved is a Gate 
 framing (headline, summary, hook, lesson) and variants change freely. The video pace is `measured` by default
 (`formats.video.pace: punchy` for a short social cut).
 
+Quotes say what changed (CI team review, December 2026): every quote has a `purpose`, and only impact and learning
+quotes appear, in every format; problem and praise quotes stay in story.yaml as context. A story with no such quote
+runs without one. The video tells the story once, as long as it needs and at most 2:00, and `storyboard` flags a cut
+that repeats itself, opens its approach on the event, leaves the hook unanswered or shows a screen it does not narrate.
+
 Other commands: `view` (the resolved tier view a renderer gets, `--variant` for a variant), `check-brand` (brand tokens
 against PPTX Builder). The catalog also lists candidate stories from the CI Central event repository.
 `node src/cli.mjs help` lists the options. A fictional test story lives in `fixtures/contoso`;
@@ -72,7 +91,7 @@ against PPTX Builder). The catalog also lists candidate stories from the CI Cent
 limits are in `skills/story-formats/SKILL.md`.
 
 The first video build downloads the Kokoro narration and Whisper speech models (about 1.2 GB) into
-`node_modules\@huggingface\transformers\.cache`; later builds run offline. A video takes 5 to 7 minutes per tier.
+`node_modules\@huggingface\transformers\.cache`; later builds run offline. A video takes 4 to 6 minutes per tier.
 `node src/video/cli.mjs <story.yaml> --tier internal --out <dir> --shots-only` makes the script, stills and contact
 sheets in about a minute (review those first); `--test-presenter` builds a presenter cut from a synthetic take. The
 video standard (hook, pace targets, artifacts, presenter mode) is in `skills/story-formats/SKILL.md`.
@@ -85,11 +104,12 @@ video standard (hook, pace targets, artifacts, presenter mode) is in `skills/sto
 | `brand/tokens.json`, `brand/assets/` | CI colors, gradients, fonts, layout geometry, brand themes (sunset, dark), hero art, logos |
 | `src/lib/` | Spec loading, tier and variant views, Gate A lint (facts lock, results held, artifact trace), text and number rules, fitting, brand themes, paths, browser |
 | `src/deck/` | Case slide (`slide.mjs`) and story deck, drawn through PPTX Builder (`story-deck.ts`) |
-| `src/email/`, `src/onepager/`, `src/video/` | Format renderers (one `build()` contract each) |
+| `src/email/`, `src/onepager/`, `src/video/` | Format renderers (one `build()` contract each); `src/video/storyboard.mjs` is the video as text |
 | `src/vetting/` | Gate A packet and approval record (`baseline.mjs`), Gate B/C checks, metadata scrub, sign-off packet |
 | `src/intake/` | Source extraction, interview guide |
 | `src/catalog.mjs` | Story catalog and candidate backlog |
 | `docs/how-to-guide.cjs`, `docs/docx-pdf.ps1` | Generate the user guide and its PDF copy (`npm run guide`) |
+| `install.ps1`, `update.ps1` | Install the agent and skill; update a working copy from GitHub and install them again |
 | `skills/` | Agent skills: ci-brand, story-intake, story-vetting, story-formats |
 | `.github/agents/ci-story-studio.agent.md` | The agent (installed user-level by `install.ps1`) |
 | `templates/story.template.yaml` | Starting point for a new story |

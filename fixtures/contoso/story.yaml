@@ -145,12 +145,14 @@ quotes:
     source: { ref: src-interview, locator: "00:04:12" }
     consent: { internal: granted, external: granted }
     external_attribution: Partner Operations leader, Microsoft
+    purpose: impact
     use: [opening, video, email]
   - id: q-lee
     text: The agent does the checking we used to do by hand, so my team spends its time helping partners instead.
     speaker: { name: Lee Gu, role: Onboarding program manager }
     source: { ref: src-interview, locator: "00:09:40" }
     consent: { internal: granted, external: pending }
+    purpose: impact
     use: [closing, video]
 
 entities:

@@ -160,6 +160,7 @@ export function vetBuild(loaded, view, manifest, { privacy = true, unmanaged = t
   const info = []
   const rules = leakRules(loaded.spec, view.tier)
   for (const [format, r] of Object.entries(manifest.formats)) {
+    if (r.skipped) { info.push({ where: format, message: `not built: ${r.skipped}` }); continue }
     if (r.error) { errors.push({ where: format, message: `render failed: ${r.error}` }); continue }
     const texts = r.texts ?? []
     if (!texts.length) warnings.push({ where: format, message: 'renderer reported no texts, so nothing could be vetted' })

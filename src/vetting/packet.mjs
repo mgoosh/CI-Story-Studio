@@ -5,7 +5,7 @@ import { pathToFileURL } from 'node:url'
 import { C, copyright, F } from '../lib/brand.mjs'
 import { withBrowser } from '../lib/browser.mjs'
 import { storyDirOf } from '../lib/paths.mjs'
-import { metricDisplay, viewFor } from '../lib/spec.mjs'
+import { metricDisplay, quoteShown, viewFor } from '../lib/spec.mjs'
 import { strayFiles, unmanagedFiles } from './vet.mjs'
 
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -55,8 +55,9 @@ ${withheld.map((m) => row([`<span class="num">${esc(m.display)}</span> ${esc(m.l
 </table>
 
 <h2>3. Quotes</h2>
+<p>Only quotes that say what changed or what was learned can appear; quotes about the problem and praise are never used.</p>
 <table>${row(['Quote', 'Speaker (internal)', 'External attribution', 'Consent', 'Edited from source'], 'th')}
-${(spec.quotes ?? []).map((q) => row([`&ldquo;${esc(q.text)}&rdquo;<br><small>${src(q.source)}</small>`, `${esc(q.speaker.name)}${q.speaker.role ? `, ${esc(q.speaker.role)}` : ''}`, esc(q.external_attribution ?? q.speaker.role ?? ''), `internal: ${esc(q.consent.internal)}<br>external: ${esc(q.consent.external)}`, q.edited ? 'Yes, confirm with the speaker' : 'No'])).join('')}
+${(spec.quotes ?? []).filter(quoteShown).map((q) => row([`&ldquo;${esc(q.text)}&rdquo;<br><small>${src(q.source)}</small>`, `${esc(q.speaker.name)}${q.speaker.role ? `, ${esc(q.speaker.role)}` : ''}`, esc(q.external_attribution ?? q.speaker.role ?? ''), `internal: ${esc(q.consent.internal)}<br>external: ${esc(q.consent.external)}`, q.edited ? 'Yes, confirm with the speaker' : 'No'])).join('')}
 </table>
 
 <h2>4. Names replaced in external outputs</h2>
